@@ -192,6 +192,13 @@ public final class GlbPreviewRenderer {
     private static void renderExternalBodyParts(PoseStack pose, MultiBufferSource buffers,
                                                 String baseId, GlbModelLoader.Model baseModel,
                                                 GlbAnimationSampler.Pose basePose, String expressedOrgans) {
+        renderExternalBodyParts(pose, buffers, baseId, baseModel, basePose, expressedOrgans, null, 18);
+    }
+
+    private static void renderExternalBodyParts(PoseStack pose, MultiBufferSource buffers,
+                                                String baseId, GlbModelLoader.Model baseModel,
+                                                GlbAnimationSampler.Pose basePose, String expressedOrgans,
+                                                String encodedPotential, int ageYears) {
         NpcModelCatalog.Definition definition = NpcModelCatalog.find(baseId).orElse(null);
         if (definition == null || definition.bodyParts().isEmpty() || baseModel.nodes().isEmpty()) return;
         Map<String, Matrix4f> anchors = new java.util.HashMap<>();
@@ -220,12 +227,15 @@ public final class GlbPreviewRenderer {
                     : anchors.get(part.attachment().toLowerCase(java.util.Locale.ROOT));
             if (anchor == null) continue;
             float[] t = part.translation(), r = part.rotation(), s = part.scale();
+            String organId = organIdForSlot(part.slot());
+            double potential = organId == null ? 1.0D : organPotential(encodedPotential, organId);
+            float growth = organId == null ? 1.0F : organGrowth(ageYears, potential);
             pose.pushPose();
             pose.last().pose().mul(anchor);
             pose.translate(t[0], t[1], t[2]);
             pose.mulPose(new Quaternionf().rotationXYZ(
                     (float) Math.toRadians(r[0]), (float) Math.toRadians(r[1]), (float) Math.toRadians(r[2])));
-            pose.scale(s[0], s[1], s[2]);
+            pose.scale(s[0] * growth, s[1] * growth, s[2] * growth);
             pose.last().normal().set(new Matrix3f(pose.last().pose()).invert().transpose());
             GlbAnimationSampler.Pose componentPose = retargetPoseByNodeName(baseModel, basePose, component, part.attachment());
             renderModelNodes(pose, buffers, componentId, component, componentPose, java.util.Set.of());
@@ -243,9 +253,9 @@ public final class GlbPreviewRenderer {
         return Set.copyOf(result);
     }
 
-    private static boolean organSlotEnabled(String rawSlot, Set<String> activeOrgans) {
+    private static String organIdForSlot(String rawSlot) {
         String slot = rawSlot == null ? "" : rawSlot.trim().toLowerCase(java.util.Locale.ROOT);
-        String organ = switch (slot) {
+        return switch (slot) {
             case "wing", "wings" -> "wings";
             case "tail", "tails" -> "tail";
             case "horn", "horns" -> "horns";
@@ -255,8 +265,35 @@ public final class GlbPreviewRenderer {
             case "tusk", "tusks", "fangs" -> "tusks";
             default -> null;
         };
+    }
+
+    private static boolean organSlotEnabled(String rawSlot, Set<String> activeOrgans) {
+        String organ = organIdForSlot(rawSlot);
         // Ordinary cosmetic/body slots are not genetic organ gates.
         return organ == null || activeOrgans.contains(organ);
+    }
+
+    private static double organPotential(String encoded, String organ) {
+        if (encoded == null || encoded.isBlank()) return 1.0D;
+        for (String entry : encoded.split("\\|", -1)) {
+            int separator = entry.indexOf(':');
+            if (separator <= 0 || !entry.substring(0, separator).equals(organ)) continue;
+            try {
+                double value = Double.parseDouble(entry.substring(separator + 1));
+                return Double.isFinite(value) ? Math.max(0.25D, Math.min(1.0D, value)) : 1.0D;
+            } catch (NumberFormatException ignored) { return 1.0D; }
+        }
+        return 1.0D;
+    }
+
+    /** Organ growth is a phenotype-only multiplier; it never mutates the saved genome. */
+    private static float organGrowth(int ageYears, double potential) {
+        double age = Math.max(0, Math.min(10_000, ageYears));
+        double maturity = Math.max(0.08D, Math.min(1.0D, age / 18.0D));
+        // Adult organs retain their size; late-life shrinkage is deliberately subtle.
+        double senescence = age <= 70.0D ? 1.0D : Math.max(0.88D, 1.0D - (age - 70.0D) * 0.0015D);
+        double geneticScale = 0.70D + 0.30D * Math.max(0.25D, Math.min(1.0D, potential));
+        return (float) Math.max(0.08D, Math.min(1.15D, maturity * senescence * geneticScale));
     }
 
     /**
@@ -628,6 +665,14 @@ public final class GlbPreviewRenderer {
                                        float entityYaw, float entityHeight, int packedLight,
                                        NpcAnimationMapping.Playback playback, float animationSeconds,
                                        String expressedOrgans) {
+        return renderEntity(pose, buffers, modelId, entityYaw, entityHeight, packedLight,
+                playback, animationSeconds, expressedOrgans, null, 18);
+    }
+
+    public static boolean renderEntity(PoseStack pose, MultiBufferSource buffers, String modelId,
+                                       float entityYaw, float entityHeight, int packedLight,
+                                       NpcAnimationMapping.Playback playback, float animationSeconds,
+                                       String expressedOrgans, String encodedPotential, int ageYears) {
         if (modelId == null || modelId.isBlank() || pose == null || buffers == null
                 || !RenderSystem.isOnRenderThread()) return false;
         GlbModelLoader.Model model = resolveModel(modelId);
@@ -670,7 +715,8 @@ public final class GlbPreviewRenderer {
         ACTIVE_LIGHT.set(packedLight);
         try {
             renderModelNodes(pose, buffers, modelId, model, animationPose);
-            renderExternalBodyParts(pose, buffers, modelId, model, animationPose, expressedOrgans);
+            renderExternalBodyParts(pose, buffers, modelId, model, animationPose,
+                    expressedOrgans, encodedPotential, ageYears);
         } finally {
             ACTIVE_LIGHT.set(previousLight);
             pose.popPose();
