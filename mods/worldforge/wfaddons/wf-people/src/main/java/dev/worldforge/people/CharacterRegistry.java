@@ -1601,8 +1601,91 @@ public final class CharacterRegistry {
         CharacterAuthority currentAuthority = authority;
         if (currentAuthority != null) currentAuthority.familyChanged(c);
         CharacterDevelopment.inheritPsychology(c, father, mother, Math.max(0L, year * 525600L));
+        inheritVisualMorphology(c, father, mother);
         emit(c, LifecycleKind.CHILD_BORN, father.id, mother.id, year);
         return c;
+    }
+
+    /**
+     * Inherit two independent morph alleles from the biological parents. The genome is
+     * stored on the canonical Character; the expressed weights are a deterministic blend.
+     * Existing characters without a genome are treated as homozygous for their saved
+     * phenotype, so old worlds migrate without rewriting parent records.
+     */
+    private static void inheritVisualMorphology(Character child, Character father, Character mother) {
+        Map<Integer, float[]> paternal = readMorphGenome(father);
+        Map<Integer, float[]> maternal = readMorphGenome(mother);
+        if (paternal.isEmpty() && maternal.isEmpty()) return;
+        long seed = 0x9E3779B97F4A7C15L ^ child.globalId.hashCode()
+                ^ Long.rotateLeft(father.globalId.hashCode(), 17)
+                ^ Long.rotateLeft(mother.globalId.hashCode(), 39);
+        SplittableRandom random = new SplittableRandom(seed);
+        TreeSet<Integer> loci = new TreeSet<>();
+        loci.addAll(paternal.keySet());
+        loci.addAll(maternal.keySet());
+        StringBuilder genome = new StringBuilder();
+        StringBuilder expression = new StringBuilder();
+        for (int locus : loci) {
+            float[] p = paternal.getOrDefault(locus, new float[]{0.0F, 0.0F});
+            float[] m = maternal.getOrDefault(locus, new float[]{0.0F, 0.0F});
+            float paternalAllele = p[random.nextInt(2)];
+            float maternalAllele = m[random.nextInt(2)];
+            // Rare bounded mutation; the seed makes it reproducible after reload.
+            if (random.nextDouble() < 0.005D) paternalAllele = clampMorph(paternalAllele
+                    + (float) random.nextDouble(-0.08D, 0.080001D));
+            if (random.nextDouble() < 0.005D) maternalAllele = clampMorph(maternalAllele
+                    + (float) random.nextDouble(-0.08D, 0.080001D));
+            if (!genome.isEmpty()) genome.append(',');
+            genome.append(locus).append(':').append(Float.toString(paternalAllele))
+                    .append('/').append(Float.toString(maternalAllele));
+            float expressed = clampMorph((paternalAllele + maternalAllele) * 0.5F);
+            if (Math.abs(expressed) >= 0.0001F) {
+                if (!expression.isEmpty()) expression.append(',');
+                expression.append(locus).append(':').append(Float.toString(expressed));
+            }
+        }
+        if (!genome.isEmpty()) child.props.put("visual.morph_genome", genome.toString());
+        if (!expression.isEmpty()) child.props.put("visual.morph_weights", expression.toString());
+    }
+
+    private static Map<Integer, float[]> readMorphGenome(Character character) {
+        Map<Integer, float[]> result = new TreeMap<>();
+        Object rawGenome = character.props.get("visual.morph_genome");
+        if (rawGenome instanceof String genome && !genome.isBlank()) {
+            for (String entry : genome.split(",", -1)) {
+                String[] pair = entry.trim().split(":", -1);
+                if (pair.length != 2) continue;
+                String[] alleles = pair[1].split("/", -1);
+                if (alleles.length != 2) continue;
+                try {
+                    int index = Integer.parseInt(pair[0].trim());
+                    float first = Float.parseFloat(alleles[0].trim());
+                    float second = Float.parseFloat(alleles[1].trim());
+                    if (index >= 0 && index < 64 && Float.isFinite(first) && Float.isFinite(second)
+                            && Math.abs(first) <= 1.0F && Math.abs(second) <= 1.0F)
+                        result.putIfAbsent(index, new float[]{first, second});
+                } catch (NumberFormatException ignored) { }
+            }
+            if (!result.isEmpty()) return result;
+        }
+        Object rawWeights = character.props.get("visual.morph_weights");
+        if (rawWeights instanceof String weights && !weights.isBlank()) {
+            for (String entry : weights.split(",", -1)) {
+                String[] pair = entry.trim().split(":", -1);
+                if (pair.length != 2) continue;
+                try {
+                    int index = Integer.parseInt(pair[0].trim());
+                    float value = Float.parseFloat(pair[1].trim());
+                    if (index >= 0 && index < 64 && Float.isFinite(value) && Math.abs(value) <= 1.0F)
+                        result.putIfAbsent(index, new float[]{value, value});
+                } catch (NumberFormatException ignored) { }
+            }
+        }
+        return result;
+    }
+
+    private static float clampMorph(float value) {
+        return Math.max(-1.0F, Math.min(1.0F, value));
     }
 
     private static String optionalFamilyId(Character character, String key) {
