@@ -75,6 +75,15 @@ public final class GlbPreviewRenderer {
                                                   GlbModelLoader.Model model,
                                                   int x, int y, int width, int height, View view,
                                                   float yawDegrees, float zoom,
+                                                  GlbAnimationSampler.Pose animationPose) {
+        return renderProfileInternal(graphics, modelId, model, x, y, width, height,
+                view, yawDegrees, zoom, animationPose, java.util.Set.of());
+    }
+
+    private static boolean renderProfileInternal(GuiGraphics graphics, String modelId,
+                                                  GlbModelLoader.Model model,
+                                                  int x, int y, int width, int height, View view,
+                                                  float yawDegrees, float zoom,
                                                   GlbAnimationSampler.Pose animationPose,
                                                   java.util.Set<String> hiddenNodes) {
         if (model == null || model.meshes().isEmpty() || width < 12 || height < 12) return false;
