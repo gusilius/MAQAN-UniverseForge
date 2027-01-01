@@ -316,8 +316,15 @@ final class ModEntityNpcFactory {
             if (serializedAnimationMappings.isBlank()) character.props.remove("visual.animation_mapping");
             else character.props.put("visual.animation_mapping", serializedAnimationMappings);
             String serializedMorphWeights = serializeMorphWeights(morphWeights);
-            if (serializedMorphWeights.isBlank()) character.props.remove("visual.morph_weights");
-            else character.props.put("visual.morph_weights", serializedMorphWeights);
+            if (serializedMorphWeights.isBlank()) {
+                character.props.remove("visual.morph_weights");
+                character.props.remove("visual.morph_genome");
+            } else {
+                character.props.put("visual.morph_weights", serializedMorphWeights);
+                // An explicit editor change is a deliberate phenotype override: make both
+                // alleles equal so later children inherit the newly selected appearance.
+                character.props.put("visual.morph_genome", serializeHomozygousMorphGenome(morphWeights));
+            }
             CharacterRegistry.recordCharacterMutation(character);
             MobCharacterAttributes.apply(mob, character);
             String abilityProjection = String.join(",", abilities);
@@ -402,6 +409,13 @@ final class ModEntityNpcFactory {
                 throw new IllegalArgumentException("index/value out of range or duplicate");
         }
         return java.util.Map.copyOf(result);
+    }
+
+    private static String serializeHomozygousMorphGenome(java.util.Map<String, Float> weights) {
+        return weights.entrySet().stream().sorted(java.util.Map.Entry.comparingByKey())
+                .map(entry -> entry.getKey() + ":" + Float.toString(entry.getValue())
+                        + "/" + Float.toString(entry.getValue()))
+                .collect(java.util.stream.Collectors.joining(","));
     }
 
     private static String serializeMorphWeights(java.util.Map<String, Float> weights) {
