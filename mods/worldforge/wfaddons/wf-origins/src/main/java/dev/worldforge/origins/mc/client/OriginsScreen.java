@@ -4,6 +4,7 @@ import dev.worldforge.mod.Json;
 import dev.worldforge.mod.client.WFUi;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.network.chat.Component;
 
 import java.util.*;
@@ -19,11 +20,27 @@ public class OriginsScreen extends Screen {
     private int tab, refresh, retrainIn, scrollR, scrollP;
     private String selClass = "", selRace = "", selProf = "";
     private final Consumer<String> cmd;
+    private EditBox customRaceName;
 
     private record Hit(int x, int y, int w, int h, Runnable run, String tip) {}
     private final List<Hit> hits = new ArrayList<>();
 
     public OriginsScreen(String payload, Consumer<String> cmd) { super(Component.literal("Происхождение")); this.cmd = cmd; setModel(payload); }
+
+    @Override
+    protected void init() {
+        super.init();
+        int x = (width - W) / 2;
+        int y = (height - H) / 2;
+        int detailsX = x + 10 + 280 + 20;
+        int detailsWidth = W - 280 - 30;
+        customRaceName = new EditBox(font, detailsX + 10, y + H - 49, detailsWidth - 195, 16,
+                Component.literal("Имя собственного вида"));
+        customRaceName.setMaxLength(40);
+        customRaceName.setHint(Component.literal("Имя собственного вида (3–40 символов)"));
+        customRaceName.setVisible(false);
+        addRenderableWidget(customRaceName);
+    }
 
     public void setModel(String payload) {
         m = stringObjectMap(Json.parse(payload));
@@ -246,7 +263,21 @@ public class OriginsScreen extends Screen {
         for (var e : stringObjectMap(r.get("innate")).entrySet()) { g.drawString(font, "• " + e.getKey() + ": " + e.getValue(), rx + 10, ty, WFUi.GOOD); ty += 11; }
         String id = str(r, "id");
         boolean has = !str(m, "race").isEmpty();
-        button(g, rx + rw - 170, top + bh - 22, 150, has ? "Раса уже выбрана" : "Выбрать расу", !has, mx, my, () -> cmd.accept("wforigin race " + id), has ? "Расу нельзя сменить" : null);
+        boolean canCreate = !has && !selRace.isEmpty() && customRaceName != null;
+        if (customRaceName != null) customRaceName.setVisible(tab == 1 && canCreate);
+        if (!has) {
+            button(g, rx + rw - 170, top + bh - 22, 150, "Выбрать расу", true, mx, my,
+                    () -> cmd.accept("wforigin race " + id), "Выбрать готовый вид");
+            button(g, rx + rw - 170, top + bh - 43, 150, "Создать свой вид", canCreate && customRaceName != null
+                            && customRaceName.getValue().trim().length() >= 3,
+                    mx, my, () -> {
+                        String name = customRaceName.getValue().trim();
+                        if (!name.isEmpty()) cmd.accept("wforigin custom " + id + " " + name);
+                    }, "Создать персональное наследие на основе выбранного вида");
+        } else {
+            button(g, rx + rw - 170, top + bh - 22, 150, "Раса уже выбрана", false, mx, my, null,
+                    "Происхождение уже закреплено");
+        }
     }
 
     private int raceRow(GuiGraphics g, Map<String, Object> r, int x, int y, int w, int indent, int mx, int my, int rowH) {
