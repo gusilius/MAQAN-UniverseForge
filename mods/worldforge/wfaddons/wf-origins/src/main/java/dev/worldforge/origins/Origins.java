@@ -337,6 +337,71 @@ public final class Origins {
         return true;
     }
 
+    /**
+     * Applies the ordinary biological inheritance pass for every registered birth.
+     * The rare mixed-race overlay above remains independent; this method transfers a
+     * coherent structural phenotype and small inherited trait/ability fragments into
+     * the canonical Origins.Build so StatApi and published tags see the result.
+     */
+    public synchronized boolean inheritBiologyFromParents(String childOwner, String firstParent,
+                                                            String secondParent, long seed) {
+        if (childOwner == null || childOwner.isBlank() || firstParent == null || firstParent.isBlank()
+                || secondParent == null || secondParent.isBlank() || firstParent.equals(secondParent))
+            throw new IllegalArgumentException("Для биологического наследования нужны два разных родителя");
+        Build first = builds.get(firstParent), second = builds.get(secondParent);
+        if (first == null && second == null) return false;
+        if (builds.containsKey(childOwner)) {
+            Build existing = builds.get(childOwner);
+            // A rare mixed-heritage Build may already have been created by inheritChild.
+            // Do not replace its race/progression; only fill missing biological fields.
+            if (!existing.bodyPlan.isEmpty()) return false;
+        }
+        Random rng = new Random(seed ^ 0x6A09E667F3BCC909L);
+        Build source = first != null && second != null
+                ? (rng.nextBoolean() ? first : second) : (first != null ? first : second);
+        Build child = builds.containsKey(childOwner) ? copy(builds.get(childOwner)) : new Build();
+        if (child.race.isEmpty()) {
+            Build raceSource = first != null && second != null
+                    ? (rng.nextBoolean() ? first : second) : source;
+            child.race = raceSource.race;
+        }
+        if (child.bodyPlan.isEmpty() && !source.bodyPlan.isEmpty() && !source.covering.isEmpty()
+                && !source.locomotion.isEmpty() && !source.primarySense.isEmpty() && !source.habitat.isEmpty()) {
+            child.bodyPlan = source.bodyPlan;
+            child.covering = source.covering;
+            child.locomotion = source.locomotion;
+            child.primarySense = source.primarySense;
+            child.habitat = source.habitat;
+        }
+        child.lineage.add(firstParent);
+        child.lineage.add(secondParent);
+        inheritSmallFragments(child, first, rng);
+        inheritSmallFragments(child, second, rng);
+        try (var mutation = dev.worldforge.mod.api.WorldForgeApi.revisions().begin(
+                dev.worldforge.mod.api.DomainMutationRevisions.Domain.ORIGINS)) {
+            builds.put(childOwner, child);
+            mutation.commit();
+        }
+        return true;
+    }
+
+    private static void inheritSmallFragments(Build child, Build parent, Random rng) {
+        if (parent == null) return;
+        if (!parent.geneticTraits.isEmpty() && rng.nextBoolean()) {
+            String trait = parent.geneticTraits.get(rng.nextInt(parent.geneticTraits.size()));
+            if (!child.geneticTraits.contains(trait)) child.geneticTraits.add(trait);
+        }
+        if (!parent.geneticAbilities.isEmpty() && rng.nextBoolean()) {
+            String ability = parent.geneticAbilities.get(rng.nextInt(parent.geneticAbilities.size()));
+            if (!child.geneticAbilities.contains(ability)) child.geneticAbilities.add(ability);
+        }
+        if (!parent.inheritedMods.isEmpty() && rng.nextBoolean()) {
+            List<Map.Entry<String, Double>> mods = new ArrayList<>(parent.inheritedMods.entrySet());
+            Map.Entry<String, Double> inherited = mods.get(rng.nextInt(mods.size()));
+            child.inheritedMods.merge(inherited.getKey(), inherited.getValue() * 0.5D, Double::sum);
+        }
+    }
+
     private void inheritFromParent(Build child, Build parent, String parentOwner, Random rng) {
         List<OriginDefs.Race> chain = activeDefs.raceChain(parent.race);
         if (chain.isEmpty()) return;
