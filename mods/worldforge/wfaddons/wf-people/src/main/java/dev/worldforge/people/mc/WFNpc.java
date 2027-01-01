@@ -1602,6 +1602,13 @@ public class WFNpc extends PathfinderMob {
             queued.add(entry);
         }
         tag.put("wf_move_queue", queued);
+        // Block work is an active order too: persist its target and mode so a chunk
+        // unload cannot silently turn a gather/build task into an ordinary move.
+        if (commandedBlock != null) {
+            tag.putLong("wf_commanded_block", commandedBlock.asLong());
+            tag.putInt("wf_commanded_block_mode", commandedBlockMode);
+            tag.putBoolean("wf_commanded_block_failed", commandedBlockFailed);
+        }
         if (commandedProgressBlock != null) {
             tag.putLong("wf_work_progress_pos", commandedProgressBlock.asLong());
             tag.putInt("wf_work_progress", commandedBlockProgress);
@@ -1669,6 +1676,24 @@ public class WFNpc extends PathfinderMob {
         postX = tag.getInt("wf_post_x");
         postZ = tag.getInt("wf_post_z");
         queuedMoveOrders.clear();
+        commandedBlock = null;
+        commandedBlocks.clear();
+        commandedBlockMode = 0;
+        commandedBlockFailed = false;
+        if (tag.contains("wf_commanded_block")) {
+            BlockPos savedBlock = BlockPos.of(tag.getLong("wf_commanded_block"));
+            int savedMode = tag.getInt("wf_commanded_block_mode");
+            if (savedBlock.getY() >= level().getMinBuildHeight()
+                    && savedBlock.getY() < level().getMaxBuildHeight()
+                    && Math.abs((long) savedBlock.getX()) <= 30_000_000L
+                    && Math.abs((long) savedBlock.getZ()) <= 30_000_000L
+                    && (savedMode == 1 || savedMode == 2)) {
+                commandedBlock = savedBlock.immutable();
+                commandedBlockMode = savedMode;
+                commandedBlockFailed = tag.getBoolean("wf_commanded_block_failed");
+                hasCommandedMove = validSavedMove && tag.getBoolean("wf_has_commanded_move");
+            }
+        }
         ListTag queued = tag.getList("wf_move_queue", net.minecraft.nbt.Tag.TAG_COMPOUND);
         for (int i = 0; i < queued.size() && i < 32; i++) {
             CompoundTag entry = queued.getCompound(i);
