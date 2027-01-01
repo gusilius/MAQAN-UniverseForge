@@ -60,6 +60,9 @@ public class OriginsMod {
                     ^ ((long) mother.globalId.hashCode() << 32) ^ father.globalId.hashCode()
                     ^ childId.hashCode();
             try {
+                // Ordinary phenotype/trait inheritance runs for every birth. The rare
+                // mixed-race overlay remains an additional, independent 1-in-500 event.
+                ORIGINS.inheritBiologyFromParents(childOwner, motherOwner, fatherOwner, seed);
                 ORIGINS.inheritChild(childOwner, motherOwner, fatherOwner, seed);
             } catch (RuntimeException ex) {
                 LOGGER.warn("wf_origins: не удалось применить редкое наследие ребёнка {}: {}", childId, ex.toString());
