@@ -1313,16 +1313,13 @@ public class WFNpc extends PathfinderMob {
             // acceleration against ceilings while allowing horizontal escape.
             setDeltaMovement(collisionSafeVelocity);
             fallDistance = 0.0F;
-            setOrganEnergy(organEnergy() - (biologicalFlightLanding ? 0.10D : 0.20D + 0.15D * wings));
-            if (biologicalLandingPos != null
-                    && distanceToSqr(biologicalLandingPos.getX() + 0.5D, getY(),
-                    biologicalLandingPos.getZ() + 0.5D) < 1.0D
-                    && getY() <= biologicalLandingPos.getY() + 1.25D) {
-                getNavigation().stop();
-                biologicalFlightActive = false;
-                biologicalFlightLanding = false;
-                biologicalFlightTicks = 0;
-                biologicalLandingPos = null;
+            // Energy represents actual wing work. Do not drain it when collision
+            // resolution has stopped every component of the requested movement.
+            // In particular, a flyer pressed against a wall must not exhaust itself
+            // while waiting for the collision-triggered waypoint retry.
+            if (collisionSafeVelocity.lengthSqr() > 0.0025D) {
+                setOrganEnergy(organEnergy()
+                        - (biologicalFlightLanding ? 0.10D : 0.20D + 0.15D * wings));
             }
         } else if (wings >= 0.25D && !isInWater() && getDeltaMovement().y < -0.08D
                 && organEnergy() > 0.0D) {
