@@ -272,7 +272,7 @@ public class OriginsScreen extends Screen {
             button(g, rx + rw - 170, top + bh - 65, 150, "Сохранить биологию",
                     customBiology != null && customBiology.getValue().split(",", -1).length == 5,
                     mx, my, () -> {
-                        if (customBiology != null) cmd.accept("wforigin biology " + str(r, "id") + " " + customBiology.getValue());
+                        if (customBiology != null) cmd.accept("wforigin biology " + customBiology.getValue());
                     }, "Порядок: строение, покров, передвижение, чувство, среда");
             for (Object trait : list(m, "geneticTraits")) { if (ty > top + bh - 68) break; ty = wrap(g, "Наследие: " + trait, rx + 10, ty, rw - 20, WFUi.GOOD) + 2; }
             for (Object ability : list(m, "geneticAbilities")) { if (ty > top + bh - 68) break; ty = wrap(g, "Способность: " + ability, rx + 10, ty, rw - 20, WFUi.INFO) + 2; }
