@@ -251,6 +251,16 @@ public final class Origins {
             "sense", Set.of("sight", "darkvision", "echolocation", "scent", "vibration", "thermal"),
             "habitat", Set.of("temperate", "cold", "arid", "aquatic", "subterranean", "aerial"));
 
+    private static boolean validBiology(String body, String cover, String move, String sense, String habitat) {
+        return BIOLOGY_OPTIONS.get("body").contains(body) && BIOLOGY_OPTIONS.get("cover").contains(cover)
+                && BIOLOGY_OPTIONS.get("move").contains(move) && BIOLOGY_OPTIONS.get("sense").contains(sense)
+                && BIOLOGY_OPTIONS.get("habitat").contains(habitat)
+                && (!body.equals("avian") || move.equals("flight"))
+                && (!body.equals("aquatic") || move.equals("swimming"))
+                && (!body.equals("serpentine") || move.equals("slithering"))
+                && (!body.equals("insectoid") || !cover.equals("skin"));
+    }
+
     /** Assigns a coherent, finite phenotype to an already-created personal lineage. */
     public synchronized boolean setCustomBiology(String owner, String body, String cover,
                                                   String move, String sense, String habitat) {
@@ -265,10 +275,7 @@ public final class Origins {
                 lastError = "Недопустимое значение биологического параметра: " + keys[i]; return false;
             }
         }
-        if (body.equals("avian") && !move.equals("flight")
-                || body.equals("aquatic") && !move.equals("swimming")
-                || body.equals("serpentine") && !move.equals("slithering")
-                || body.equals("insectoid") && cover.equals("skin")) {
+        if (!validBiology(body, cover, move, sense, habitat)) {
             lastError = "Несовместимое сочетание строения тела, покрова и передвижения."; return false;
         }
         try (var mutation = dev.worldforge.mod.api.WorldForgeApi.revisions().begin(
@@ -802,11 +809,7 @@ public final class Origins {
                         || !b.primarySense.isEmpty() || !b.habitat.isEmpty();
                 if (any && (b.bodyPlan.isEmpty() || b.covering.isEmpty() || b.locomotion.isEmpty()
                         || b.primarySense.isEmpty() || b.habitat.isEmpty()
-                        || !BIOLOGY_OPTIONS.get("body").contains(b.bodyPlan)
-                        || !BIOLOGY_OPTIONS.get("cover").contains(b.covering)
-                        || !BIOLOGY_OPTIONS.get("move").contains(b.locomotion)
-                        || !BIOLOGY_OPTIONS.get("sense").contains(b.primarySense)
-                        || !BIOLOGY_OPTIONS.get("habitat").contains(b.habitat)))
+                        || !validBiology(b.bodyPlan, b.covering, b.locomotion, b.primarySense, b.habitat)))
                     throw new IllegalArgumentException("Недопустимый биологический профиль: " + owner);
             }
             // A datapack may temporarily remove an ID. Preserve it as dormant progression
