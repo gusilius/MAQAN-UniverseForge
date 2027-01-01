@@ -309,9 +309,22 @@ public final class NpcCreationScreen extends Screen {
                 .sorted(java.util.Comparator.comparing(NpcModelCatalog.BodyPart::section).thenComparing(NpcModelCatalog.BodyPart::slot)).toList();
         if (parts.isEmpty()) { message = "У этой GLB-модели нет body_parts в model.json."; return; }
         NpcModelCatalog.BodyPart part = parts.get(Math.floorMod(bodyPartCursor++, parts.size()));
-        if (hiddenBodyNodes.contains(part.node().toLowerCase(java.util.Locale.ROOT))) hiddenBodyNodes.remove(part.node().toLowerCase(java.util.Locale.ROOT));
-        else hiddenBodyNodes.add(part.node().toLowerCase(java.util.Locale.ROOT));
-        message = "Раздел " + part.section() + " · " + part.slot() + " · " + (hiddenBodyNodes.contains(part.node().toLowerCase(java.util.Locale.ROOT)) ? "скрыта" : "показана");
+        String nodeKey = part.node().toLowerCase(java.util.Locale.ROOT);
+        boolean willHide = !hiddenBodyNodes.contains(nodeKey);
+        java.util.Map<String, String> proposed = new java.util.LinkedHashMap<>();
+        for (NpcModelCatalog.BodyPart candidate : parts) {
+            String candidateNode = candidate.node().toLowerCase(java.util.Locale.ROOT);
+            boolean hidden = hiddenBodyNodes.contains(candidateNode);
+            if (candidate == part) hidden = willHide;
+            if (!hidden) proposed.put(candidate.slot(), candidate.node());
+        }
+        java.util.List<String> diagnostics = NpcModelCatalog.validateBodyComposition(id, proposed);
+        if (!diagnostics.isEmpty()) {
+            message = "Нельзя изменить " + part.slot() + ": " + diagnostics.get(0);
+            return;
+        }
+        if (willHide) hiddenBodyNodes.add(nodeKey); else hiddenBodyNodes.remove(nodeKey);
+        message = "Раздел " + part.section() + " · " + part.slot() + " · " + (willHide ? "скрыта" : "показана");
     }
 
     private void addCatalogAbility(String abilityId) {
