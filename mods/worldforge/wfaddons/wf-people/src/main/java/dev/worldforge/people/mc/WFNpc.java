@@ -4,6 +4,7 @@ import dev.worldforge.people.Character;
 import dev.worldforge.people.CharacterDevelopment;
 import dev.worldforge.people.CharacterAccessService;
 import dev.worldforge.mod.api.SimulationLod;
+import dev.worldforge.mod.api.StatApi;
 import dev.worldforge.people.CharacterRegistry;
 import dev.worldforge.people.CharacterInventory;
 import dev.worldforge.people.CharacterStats;
@@ -152,6 +153,21 @@ public class WFNpc extends PathfinderMob {
     public String characterId() { return charId; }
     /** Stable world-wide identity used by RTS, maps, UI and cross-module integrations. */
     public String globalCharacterId() { return this.entityData.get(CHARACTER); }
+    /** Resolve biological senses from the canonical Origins tag provider; no duplicate race state is cached on the entity. */
+    private double biologicalDetectionRange(double baseRange) {
+        String id = characterId();
+        if (id == null || id.isBlank()) return baseRange;
+        String sense = StatApi.tag("n:" + id, "origin.primary_sense");
+        double multiplier = switch (sense) {
+            case "darkvision" -> 1.15D;
+            case "echolocation" -> 1.25D;
+            case "scent" -> 1.20D;
+            case "vibration" -> 1.10D;
+            case "thermal" -> 1.15D;
+            default -> 1.0D;
+        };
+        return Math.max(2.0D, Math.min(24.0D, baseRange * multiplier));
+    }
     /** Client-synchronized visual-only profile ID; never changes physical entity identity. */
     public String visualProfileId() { return this.entityData.get(VISUAL_PROFILE); }
     public String visualAnimationMapping() { return this.entityData.get(VISUAL_ANIMATION_MAPPING); }
@@ -1049,7 +1065,7 @@ public class WFNpc extends PathfinderMob {
         if (guardOrder && hasFormationHold) {
             // Combat is a short local detour around the assigned formation post, not a
             // release from squad duty. Role changes reach this policy through Character projection.
-            double engagementRadius = CombatDoctrine.formationEngagementRadius(this);
+            double engagementRadius = biologicalDetectionRange(CombatDoctrine.formationEngagementRadius(this));
             net.minecraft.world.entity.LivingEntity currentTarget = getTarget();
             if (currentTarget != null) {
                 double dx = currentTarget.getX() - formationHoldX;
@@ -1083,9 +1099,10 @@ public class WFNpc extends PathfinderMob {
             }
         } else if (guardOrder && getTarget() == null && tickCount % 20 == 0) {
             net.minecraft.world.entity.LivingEntity nearest = null;
-            double best = 10.0D * 10.0D;
+            double guardSenseRange = biologicalDetectionRange(10.0D);
+            double best = guardSenseRange * guardSenseRange;
             for (net.minecraft.world.entity.LivingEntity candidate : sl.getEntitiesOfClass(
-                    net.minecraft.world.entity.LivingEntity.class, getBoundingBox().inflate(10.0D))) {
+                    net.minecraft.world.entity.LivingEntity.class, getBoundingBox().inflate(guardSenseRange))) {
                 if (candidate == this || !candidate.isAlive()
                         || !(candidate instanceof net.minecraft.world.entity.monster.Enemy)) continue;
                 double distance = distanceToSqr(candidate);
@@ -1095,9 +1112,10 @@ public class WFNpc extends PathfinderMob {
         }
         if (attackMoveOrder && hasCommandedMove && getTarget() == null && tickCount % 10 == 0) {
             net.minecraft.world.entity.LivingEntity nearest = null;
-            double best = 8.0D * 8.0D;
+            double attackSenseRange = biologicalDetectionRange(8.0D);
+            double best = attackSenseRange * attackSenseRange;
             for (net.minecraft.world.entity.LivingEntity candidate : sl.getEntitiesOfClass(
-                    net.minecraft.world.entity.LivingEntity.class, getBoundingBox().inflate(8.0D))) {
+                    net.minecraft.world.entity.LivingEntity.class, getBoundingBox().inflate(attackSenseRange))) {
                 if (candidate == this || !candidate.isAlive()
                         || !(candidate instanceof net.minecraft.world.entity.monster.Enemy)) continue;
                 double distance = distanceToSqr(candidate);
