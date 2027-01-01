@@ -402,10 +402,30 @@ public class WFNpc extends PathfinderMob {
             biologicalFlightLanding = true;
             biologicalLandingPos = null;
         }
-        // Keep the path created by setNextCommandWaypoint while powered flight is
-        // active: travel() reads its next node to steer altitude and vanilla navigation
-        // supplies horizontal acceleration. Stopping it here leaves the flyer hovering.
-        if (!biologicalFlightActive) getNavigation().stop();
+        // setNextCommandWaypoint() is also used by ground units and stops their old
+        // path before returning. Since this order may only become a flight order after
+        // that call, explicitly install a fresh navigation path once take-off is enabled.
+        // Flight steering reads the next node from this exact Pathfinder path.
+        if (biologicalFlightActive && !biologicalFlightLanding) {
+            BlockPos waypointColumn = new BlockPos(net.minecraft.util.Mth.floor(commandedMoveX),
+                    serverLevel.getMinBuildHeight() + 1,
+                    net.minecraft.util.Mth.floor(commandedMoveZ));
+            if (isChunkLoaded(serverLevel, waypointColumn)) {
+                int waypointY = serverLevel.getHeight(
+                        net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                        waypointColumn.getX(), waypointColumn.getZ());
+                if (!getNavigation().moveTo(commandedMoveX, waypointY, commandedMoveZ, 1.0D)) {
+                    // Never keep powered flight alive without a live route to steer it.
+                    biologicalFlightLanding = true;
+                    biologicalLandingPos = null;
+                }
+            } else {
+                biologicalFlightLanding = true;
+                biologicalLandingPos = null;
+            }
+        } else if (!biologicalFlightActive) {
+            getNavigation().stop();
+        }
         return true;
     }
 
