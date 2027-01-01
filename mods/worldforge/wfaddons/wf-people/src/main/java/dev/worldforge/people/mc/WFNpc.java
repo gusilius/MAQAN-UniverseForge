@@ -382,6 +382,7 @@ public class WFNpc extends PathfinderMob {
         setTarget(null);
         hasCommandedMove = true;
         boolean canStartFlight = organMaturity("wings") >= 0.45D && organEnergy() >= 20.0D
+                && !isInWater() && !isPassenger()
                 && distanceToSqr(x, getY(), z) >= 144.0D;
         if (canStartFlight) {
             biologicalFlightActive = true;
@@ -1208,6 +1209,16 @@ public class WFNpc extends PathfinderMob {
         }
         super.travel(input);
         if (!serverAi) return;
+        // Flight cannot remain latched while the body is swimming, mounted, or no
+        // longer has mature wings. Otherwise it can unexpectedly resume later from
+        // an obsolete movement order when the condition clears.
+        if (biologicalFlightActive
+                && (isInWater() || isPassenger() || wings < 0.45D)) {
+            biologicalFlightActive = false;
+            biologicalFlightLanding = false;
+            biologicalFlightTicks = 0;
+            biologicalLandingPos = null;
+        }
         if (onGround()) {
             if (biologicalFlightActive && biologicalFlightLanding) {
                 // Any confirmed ground contact ends the landing transition. Do not
