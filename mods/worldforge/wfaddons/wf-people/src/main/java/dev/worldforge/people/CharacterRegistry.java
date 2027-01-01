@@ -1602,8 +1602,73 @@ public final class CharacterRegistry {
         if (currentAuthority != null) currentAuthority.familyChanged(c);
         CharacterDevelopment.inheritPsychology(c, father, mother, Math.max(0L, year * 525600L));
         inheritVisualMorphology(c, father, mother);
+        inheritOriginBiology(c, father, mother);
         emit(c, LifecycleKind.CHILD_BORN, father.id, mother.id, year);
         return c;
+    }
+
+    /**
+     * Inherit the existing Origins phenotype without constructing an invalid hybrid
+     * body plan. The five structural tags are selected as one coherent parental package;
+     * optional genetic traits and abilities are independently inherited from both parents.
+     * Origins remains the owner of its richer lineage/build data and can reconcile these
+     * canonical Character tags through its existing lifecycle integration.
+     */
+    private static void inheritOriginBiology(Character child, Character father, Character mother) {
+        boolean fatherHas = hasOriginBiology(father);
+        boolean motherHas = hasOriginBiology(mother);
+        if (!fatherHas && !motherHas) return;
+
+        long seed = 0xD1B54A32D192ED03L ^ child.globalId.hashCode()
+                ^ Long.rotateLeft(father.globalId.hashCode(), 11)
+                ^ Long.rotateLeft(mother.globalId.hashCode(), 29);
+        SplittableRandom random = new SplittableRandom(seed);
+        Character phenotypeParent = fatherHas && motherHas
+                ? (random.nextBoolean() ? father : mother) : (fatherHas ? father : mother);
+        copyOriginTag(phenotypeParent, child, "origin.body_plan");
+        copyOriginTag(phenotypeParent, child, "origin.covering");
+        copyOriginTag(phenotypeParent, child, "origin.locomotion");
+        copyOriginTag(phenotypeParent, child, "origin.primary_sense");
+        copyOriginTag(phenotypeParent, child, "origin.habitat");
+        child.props.put("origin.phenotype_inherited_from", phenotypeParent.globalId);
+
+        inheritOriginList(child, father, mother, "origin.genetic_traits", random);
+        inheritOriginList(child, father, mother, "origin.genetic_abilities", random);
+    }
+
+    private static boolean hasOriginBiology(Character character) {
+        return originTag(character, "origin.body_plan") != null
+                && originTag(character, "origin.covering") != null
+                && originTag(character, "origin.locomotion") != null
+                && originTag(character, "origin.primary_sense") != null
+                && originTag(character, "origin.habitat") != null;
+    }
+
+    private static String originTag(Character character, String key) {
+        Object raw = character.props.get(key);
+        if (!(raw instanceof String value)) return null;
+        String clean = value.trim();
+        return clean.isEmpty() ? null : clean;
+    }
+
+    private static void copyOriginTag(Character source, Character target, String key) {
+        String value = originTag(source, key);
+        if (value != null) target.props.put(key, value);
+    }
+
+    private static void inheritOriginList(Character child, Character father, Character mother,
+                                          String key, SplittableRandom random) {
+        TreeSet<String> inherited = new TreeSet<>();
+        for (Character parent : List.of(father, mother)) {
+            String encoded = originTag(parent, key);
+            if (encoded == null) continue;
+            String[] values = encoded.split("\\|", -1);
+            for (String raw : values) {
+                String value = raw.trim();
+                if (!value.isEmpty() && random.nextBoolean()) inherited.add(value);
+            }
+        }
+        if (!inherited.isEmpty()) child.props.put(key, String.join("|", inherited));
     }
 
     /**
