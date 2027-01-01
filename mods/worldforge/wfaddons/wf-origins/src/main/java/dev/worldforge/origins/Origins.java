@@ -186,6 +186,70 @@ public final class Origins {
     }
 
     /**
+     * Creates a player-authored race identity as a personal lineage over an existing species.
+     * The canonical species ID is retained for compatibility; the custom name and bounded
+     * biological adjustments are stored on this owner's Build and never pollute the global registry.
+     */
+    public synchronized boolean createCustomRace(String owner, String baseRace, String name,
+                                                  Map<String, Double> adjustments,
+                                                  List<String> traits, List<String> abilities) {
+        if (owner == null || owner.isBlank()) throw new IllegalArgumentException("Пустой владелец");
+        OriginDefs.Race base = activeDefs.races().get(baseRace);
+        if (base == null) { lastError = "Неизвестный базовый вид."; return false; }
+        String cleanName = name == null ? "" : name.trim();
+        if (cleanName.length() < 3 || cleanName.length() > 40 || cleanName.chars().anyMatch(Character::isISOControl)) {
+            lastError = "Имя собственного вида должно содержать от 3 до 40 символов."; return false;
+        }
+        Build current = builds.get(owner);
+        if (current != null && (!current.race.isEmpty() || !current.customRaceName.isEmpty())) {
+            lastError = "Собственное происхождение уже создано; повторное создание запрещено."; return false;
+        }
+        Map<String, Double> safeMods = new LinkedHashMap<>();
+        if (adjustments != null) {
+            if (adjustments.size() > 3) { lastError = "Можно выбрать не более трёх биологических поправок."; return false; }
+            for (var entry : adjustments.entrySet()) {
+                if (entry.getKey() == null || !entry.getKey().matches("[a-z0-9_]{2,48}")
+                        || entry.getValue() == null || !Double.isFinite(entry.getValue())
+                        || Math.abs(entry.getValue()) > 5.0) {
+                    lastError = "Каждая собственная поправка должна быть в диапазоне от -5 до +5."; return false;
+                }
+                safeMods.put(entry.getKey(), entry.getValue());
+            }
+        }
+        List<String> safeTraits = cleanCustomList(traits, 3, 48);
+        List<String> safeAbilities = cleanCustomList(abilities, 2, 96);
+        if (safeTraits == null || safeAbilities == null) {
+            lastError = "Допускается до трёх признаков и двух способностей; текст не должен быть пустым или длиннее лимита.";
+            return false;
+        }
+        try (var mutation = dev.worldforge.mod.api.WorldForgeApi.revisions().begin(
+                dev.worldforge.mod.api.DomainMutationRevisions.Domain.ORIGINS)) {
+            Build created = new Build();
+            created.race = baseRace;
+            created.customRaceName = cleanName;
+            created.inheritedMods.putAll(safeMods);
+            created.geneticTraits.addAll(safeTraits);
+            created.geneticAbilities.addAll(safeAbilities);
+            created.lineage.add(owner);
+            builds.put(owner, created);
+            mutation.commit();
+        }
+        return true;
+    }
+
+    private static List<String> cleanCustomList(List<String> values, int max, int length) {
+        if (values == null) return List.of();
+        if (values.size() > max) return null;
+        List<String> out = new ArrayList<>();
+        for (String value : values) {
+            if (value == null || value.isBlank() || value.trim().length() > length
+                    || value.chars().anyMatch(Character::isISOControl)) return null;
+            out.add(value.trim());
+        }
+        return List.copyOf(out);
+    }
+
+    /**
      * Called by the existing relationship/birth flow after a child has actually been born.
      * Returns false for an ordinary child; the caller should then use its normal race assignment.
      * Only 1 in 500 births receives a stable, mixed genetic overlay.
