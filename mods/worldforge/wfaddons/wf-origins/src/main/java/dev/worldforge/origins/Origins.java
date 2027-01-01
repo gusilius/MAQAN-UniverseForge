@@ -201,8 +201,11 @@ public final class Origins {
             lastError = "Имя собственного вида должно содержать от 3 до 40 символов."; return false;
         }
         Build current = builds.get(owner);
-        if (current != null && (!current.race.isEmpty() || !current.customRaceName.isEmpty())) {
+        if (current != null && !current.customRaceName.isEmpty()) {
             lastError = "Собственное происхождение уже создано; повторное создание запрещено."; return false;
+        }
+        if (current != null && !current.race.isEmpty() && !current.race.equals(baseRace)) {
+            lastError = "Базовый вид должен совпадать с уже выбранной расой."; return false;
         }
         Map<String, Double> safeMods = new LinkedHashMap<>();
         if (adjustments != null) {
@@ -224,7 +227,7 @@ public final class Origins {
         }
         try (var mutation = dev.worldforge.mod.api.WorldForgeApi.revisions().begin(
                 dev.worldforge.mod.api.DomainMutationRevisions.Domain.ORIGINS)) {
-            Build created = new Build();
+            Build created = current == null ? new Build() : copy(current);
             created.race = baseRace;
             created.customRaceName = cleanName;
             created.inheritedMods.putAll(safeMods);
