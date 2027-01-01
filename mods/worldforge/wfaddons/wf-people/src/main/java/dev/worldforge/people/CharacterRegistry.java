@@ -1623,8 +1623,10 @@ public final class CharacterRegistry {
         TreeSet<Integer> loci = new TreeSet<>();
         loci.addAll(paternal.keySet());
         loci.addAll(maternal.keySet());
+        Map<Integer, String> modes = readMorphModes(father, mother);
         StringBuilder genome = new StringBuilder();
         StringBuilder expression = new StringBuilder();
+        StringBuilder inheritedModes = new StringBuilder();
         for (int locus : loci) {
             float[] p = paternal.getOrDefault(locus, new float[]{0.0F, 0.0F});
             float[] m = maternal.getOrDefault(locus, new float[]{0.0F, 0.0F});
@@ -1638,7 +1640,10 @@ public final class CharacterRegistry {
             if (!genome.isEmpty()) genome.append(',');
             genome.append(locus).append(':').append(Float.toString(paternalAllele))
                     .append('/').append(Float.toString(maternalAllele));
-            float expressed = clampMorph((paternalAllele + maternalAllele) * 0.5F);
+            String mode = modes.getOrDefault(locus, "polygenic");
+            if (!inheritedModes.isEmpty()) inheritedModes.append(',');
+            inheritedModes.append(locus).append(':').append(mode);
+            float expressed = expressMorphAlleles(paternalAllele, maternalAllele, mode);
             if (Math.abs(expressed) >= 0.0001F) {
                 if (!expression.isEmpty()) expression.append(',');
                 expression.append(locus).append(':').append(Float.toString(expressed));
@@ -1646,6 +1651,44 @@ public final class CharacterRegistry {
         }
         if (!genome.isEmpty()) child.props.put("visual.morph_genome", genome.toString());
         if (!expression.isEmpty()) child.props.put("visual.morph_weights", expression.toString());
+        if (!inheritedModes.isEmpty()) child.props.put("visual.morph_modes", inheritedModes.toString());
+    }
+
+    /**
+     * Morph expression is explicit per locus. Legacy loci remain polygenic (mean of
+     * parental alleles); dominant loci expose the stronger allele, while recessive
+     * loci require two non-zero alleles with the same sign.
+     */
+    static float expressMorphAlleles(float first, float second, String mode) {
+        first = clampMorph(first);
+        second = clampMorph(second);
+        return switch (mode == null ? "polygenic" : mode.toLowerCase(Locale.ROOT)) {
+            case "dominant" -> Math.abs(first) > Math.abs(second) ? first
+                    : Math.abs(second) > Math.abs(first) ? second : clampMorph((first + second) * 0.5F);
+            case "recessive" -> first * second > 0.0F
+                    ? clampMorph((first + second) * 0.5F) : 0.0F;
+            default -> clampMorph((first + second) * 0.5F);
+        };
+    }
+
+    private static Map<Integer, String> readMorphModes(Character father, Character mother) {
+        Map<Integer, String> result = new TreeMap<>();
+        for (Character parent : List.of(father, mother)) {
+            Object raw = parent.props.get("visual.morph_modes");
+            if (!(raw instanceof String encoded) || encoded.isBlank()) continue;
+            for (String entry : encoded.split(",", -1)) {
+                String[] pair = entry.trim().split(":", -1);
+                if (pair.length != 2) continue;
+                try {
+                    int index = Integer.parseInt(pair[0].trim());
+                    String mode = pair[1].trim().toLowerCase(Locale.ROOT);
+                    if (index >= 0 && index < 64
+                            && (mode.equals("dominant") || mode.equals("recessive") || mode.equals("polygenic")))
+                        result.putIfAbsent(index, mode);
+                } catch (NumberFormatException ignored) { }
+            }
+        }
+        return result;
     }
 
     private static Map<Integer, float[]> readMorphGenome(Character character) {
