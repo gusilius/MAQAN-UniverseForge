@@ -357,24 +357,24 @@ public final class Origins {
             if (!existing.bodyPlan.isEmpty()) return false;
         }
         Random rng = new Random(seed ^ 0x6A09E667F3BCC909L);
-        Build source = first != null && second != null
-                ? (rng.nextBoolean() ? first : second) : (first != null ? first : second);
         Build child = builds.containsKey(childOwner) ? copy(builds.get(childOwner)) : new Build();
-        if (child.race.isEmpty()) {
-            Build raceSource = first != null && second != null
-                    ? (rng.nextBoolean() ? first : second) : source;
-            child.race = raceSource.race;
-        }
-        if (child.bodyPlan.isEmpty() && !source.bodyPlan.isEmpty() && !source.covering.isEmpty()
-                && !source.locomotion.isEmpty() && !source.primarySense.isEmpty() && !source.habitat.isEmpty()) {
+        Build raceSource = first != null && second != null
+                ? (rng.nextBoolean() ? first : second) : (first != null ? first : second);
+        if (child.race.isEmpty()) child.race = raceSource.race;
+
+        // Structural biology is inherited as one validated package. Never average or
+        // combine body plans: incompatible parents contribute one complete viable profile.
+        Build source = chooseCompatiblePhenotype(first, second, child.race, rng);
+        if (child.bodyPlan.isEmpty() && source != null) {
             child.bodyPlan = source.bodyPlan;
             child.covering = source.covering;
             child.locomotion = source.locomotion;
             child.primarySense = source.primarySense;
             child.habitat = source.habitat;
+            child.lineage.add("phenotype:" + (source == first ? firstParent : secondParent));
         }
-        child.lineage.add(firstParent);
-        child.lineage.add(secondParent);
+        if (!child.lineage.contains(firstParent)) child.lineage.add(firstParent);
+        if (!child.lineage.contains(secondParent)) child.lineage.add(secondParent);
         inheritSmallFragments(child, first, rng);
         inheritSmallFragments(child, second, rng);
         try (var mutation = dev.worldforge.mod.api.WorldForgeApi.revisions().begin(
@@ -383,6 +383,26 @@ public final class Origins {
             mutation.commit();
         }
         return true;
+    }
+
+    private static Build chooseCompatiblePhenotype(Build first, Build second, String inheritedRace, Random rng) {
+        boolean firstValid = hasValidPhenotype(first);
+        boolean secondValid = hasValidPhenotype(second);
+        if (!firstValid && !secondValid) return null;
+        if (firstValid && !secondValid) return first;
+        if (secondValid && !firstValid) return second;
+        // Prefer a phenotype whose canonical race matches the selected child's race.
+        boolean firstMatches = Objects.equals(first.race, inheritedRace);
+        boolean secondMatches = Objects.equals(second.race, inheritedRace);
+        if (firstMatches != secondMatches) return firstMatches ? first : second;
+        // Different body plans are not blended. A complete parental package is selected.
+        if (!Objects.equals(first.bodyPlan, second.bodyPlan)) return rng.nextBoolean() ? first : second;
+        return rng.nextBoolean() ? first : second;
+    }
+
+    private static boolean hasValidPhenotype(Build build) {
+        return build != null && validBiology(build.bodyPlan, build.covering, build.locomotion,
+                build.primarySense, build.habitat);
     }
 
     private static void inheritSmallFragments(Build child, Build parent, Random rng) {
@@ -418,12 +438,8 @@ public final class Origins {
             child.geneticTraits.add(parent.geneticTraits.get(rng.nextInt(parent.geneticTraits.size())));
         if (!parent.geneticAbilities.isEmpty() && rng.nextBoolean())
             child.geneticAbilities.add(parent.geneticAbilities.get(rng.nextInt(parent.geneticAbilities.size())));
-        if (rng.nextBoolean() && !parent.bodyPlan.isEmpty() && !parent.covering.isEmpty()
-                && !parent.locomotion.isEmpty() && !parent.primarySense.isEmpty() && !parent.habitat.isEmpty()) {
-            child.bodyPlan = parent.bodyPlan; child.covering = parent.covering;
-            child.locomotion = parent.locomotion; child.primarySense = parent.primarySense;
-            child.habitat = parent.habitat;
-        }
+        // Structural phenotype was already inherited by the ordinary birth pass.
+        // Rare mixed heritage must not overwrite that validated biological package.
         if (!stats.isEmpty()) {
             Map.Entry<String, Double> stat = stats.get(rng.nextInt(stats.size()));
             double inherited = stat.getValue() * (0.20 + rng.nextDouble() * 0.20);
