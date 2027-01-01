@@ -95,6 +95,8 @@ public class WFNpc extends PathfinderMob {
     private BlockPos biologicalLandingPos;
     /** Throttles collision-triggered route recovery to avoid pathfinder churn. */
     private long biologicalFlightRepathAt = Long.MIN_VALUE;
+    /** Short grounded recovery window prevents follow refreshes from causing instant take-off. */
+    private long biologicalFlightTakeoffBlockedUntil = Long.MIN_VALUE;
     private double commandedMoveX, commandedMoveZ;
     private double commandedFinalX, commandedFinalZ;
     /** Server-authoritative Shift-queued destinations; bounded and persisted with the NPC. */
@@ -383,6 +385,8 @@ public class WFNpc extends PathfinderMob {
         hasCommandedMove = true;
         boolean canStartFlight = organMaturity("wings") >= 0.45D && organEnergy() >= 20.0D
                 && !isInWater() && !isPassenger()
+                && (!(level() instanceof ServerLevel flightLevel)
+                    || flightLevel.getGameTime() >= biologicalFlightTakeoffBlockedUntil)
                 && distanceToSqr(x, getY(), z) >= 144.0D;
         if (canStartFlight && !biologicalFlightActive) {
             // Repeated follow/waypoint refreshes are still the same flight order.
@@ -1230,6 +1234,7 @@ public class WFNpc extends PathfinderMob {
                 biologicalFlightLanding = false;
                 biologicalFlightTicks = 0;
                 biologicalLandingPos = null;
+                biologicalFlightTakeoffBlockedUntil = level().getGameTime() + 60L;
                 setDeltaMovement(getDeltaMovement().x, 0.0D, getDeltaMovement().z);
                 getNavigation().stop();
             }
