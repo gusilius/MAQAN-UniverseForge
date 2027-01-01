@@ -1149,9 +1149,20 @@ public class WFNpc extends PathfinderMob {
         }
         super.travel(input);
         if (!serverAi) return;
-        if (onGround() && !biologicalFlightActive) {
-            if (tickCount % 10 == 0) setOrganEnergy(organEnergy() + 1.0D);
-            return;
+        if (onGround()) {
+            if (biologicalFlightActive && biologicalFlightLanding) {
+                // Any confirmed ground contact ends the landing transition. Do not
+                // re-trigger take-off from the same still-active navigation order.
+                biologicalFlightActive = false;
+                biologicalFlightLanding = false;
+                biologicalFlightTicks = 0;
+                biologicalLandingPos = null;
+                setDeltaMovement(getDeltaMovement().x, 0.0D, getDeltaMovement().z);
+                getNavigation().stop();
+            }
+            if (!biologicalFlightActive && tickCount % 10 == 0)
+                setOrganEnergy(organEnergy() + 1.0D);
+            if (!biologicalFlightActive) return;
         }
         if (biologicalFlightActive && wings >= 0.45D && !isInWater() && !isPassenger()) {
             if (!(level() instanceof ServerLevel serverLevel)) return;
@@ -1161,18 +1172,33 @@ public class WFNpc extends PathfinderMob {
             if (!biologicalFlightLanding && distanceToSqr(commandedFinalX, getY(), commandedFinalZ) < 100.0D)
                 biologicalFlightLanding = true;
             if (biologicalFlightLanding && biologicalLandingPos == null) {
+                // Prefer a safe site near the destination, then search around the NPC.
                 biologicalLandingPos = findSafeBiologicalLanding(serverLevel,
                         hasCommandedMove ? commandedFinalX : getX(),
                         hasCommandedMove ? commandedFinalZ : getZ());
-                if (biologicalLandingPos == null) biologicalFlightLanding = false;
+                if (biologicalLandingPos == null)
+                    biologicalLandingPos = findSafeBiologicalLanding(serverLevel, getX(), getZ());
+                // If terrain is unsuitable or unloaded, keep a controlled descent over
+                // the current column instead of cancelling landing and hovering forever.
             }
             Vec3 velocity = getDeltaMovement();
             double lift;
-            if (biologicalFlightLanding && biologicalLandingPos != null) {
-                double targetY = biologicalLandingPos.getY() + 0.15D;
-                lift = getY() > targetY + 0.35D ? -0.075D : -0.025D;
-                getNavigation().moveTo(biologicalLandingPos.getX() + 0.5D,
-                        biologicalLandingPos.getY(), biologicalLandingPos.getZ() + 0.5D, 0.9D);
+            if (biologicalFlightLanding) {
+                if (biologicalLandingPos != null) {
+                    double targetY = biologicalLandingPos.getY() + 0.15D;
+                    lift = getY() > targetY + 0.35D ? -0.075D : -0.025D;
+                    // Repath at a low cadence; rebuilding the same path every tick
+                    // prevents the navigator from making stable progress.
+                    if (tickCount % 10 == 0 || getNavigation().isDone())
+                        getNavigation().moveTo(biologicalLandingPos.getX() + 0.5D,
+                                biologicalLandingPos.getY(), biologicalLandingPos.getZ() + 0.5D, 0.9D);
+                } else {
+                    // No collision-free landing column is currently available. Descend
+                    // slowly and retry the local search periodically without force-loading.
+                    lift = -0.045D;
+                    if (tickCount % 20 == 0)
+                        biologicalLandingPos = findSafeBiologicalLanding(serverLevel, getX(), getZ());
+                }
             } else {
                 net.minecraft.world.level.pathfinder.Path path = getNavigation().getPath();
                 net.minecraft.world.level.pathfinder.Node next = path == null || path.isDone()
