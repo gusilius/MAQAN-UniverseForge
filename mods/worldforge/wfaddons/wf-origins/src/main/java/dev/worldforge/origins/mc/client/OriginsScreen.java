@@ -20,7 +20,7 @@ public class OriginsScreen extends Screen {
     private int tab, refresh, retrainIn, scrollR, scrollP;
     private String selClass = "", selRace = "", selProf = "";
     private final Consumer<String> cmd;
-    private EditBox customRaceName, customBiology;
+    private EditBox customRaceName;
 
     private record Hit(int x, int y, int w, int h, Runnable run, String tip) {}
     private final List<Hit> hits = new ArrayList<>();
@@ -32,20 +32,12 @@ public class OriginsScreen extends Screen {
         super.init();
         int x = (width - W) / 2;
         int y = (height - H) / 2;
-        int detailsX = x + 10 + 280 + 20;
-        int detailsWidth = W - 280 - 30;
-        customRaceName = new EditBox(font, detailsX + 10, y + H - 72, detailsWidth - 195, 16,
+        customRaceName = new EditBox(font, x + 10 + 280 + 30, y + H - 72, W - 280 - 225, 16,
                 Component.literal("Имя собственного вида"));
         customRaceName.setMaxLength(40);
         customRaceName.setHint(Component.literal("Имя собственного вида (3–40 символов)"));
         customRaceName.setVisible(false);
         addRenderableWidget(customRaceName);
-        customBiology = new EditBox(font, detailsX + 10, y + H - 116, detailsWidth - 195, 16,
-                Component.literal("body,cover,move,sense,habitat"));
-        customBiology.setMaxLength(128);
-        customBiology.setHint(Component.literal("humanoid,scales,bipedal,sight,temperate"));
-        customBiology.setVisible(false);
-        addRenderableWidget(customBiology);
     }
 
     public void setModel(String payload) {
