@@ -17,6 +17,11 @@ public class OriginsTest {
         List<String> bad = d.validate();
         ok(bad.isEmpty(), "данные корректны " + bad);
         ok(d.races.size() >= 13 && d.classes.size() >= 20 && d.professions.size() >= 14, "объём: рас " + d.races.size() + ", классов " + d.classes.size() + ", профессий " + d.professions.size());
+        long rootsCount = d.races.values().stream().filter(race -> race.parent().isEmpty()).count();
+        ok(rootsCount == 420 && d.races.size() == 10532,
+                "полный каталог: 420 базовых рас и 10 112 подрас/вариантов, всего " + d.races.size());
+        ok(d.races.keySet().stream().filter(id -> id.matches(".*_(ashen|dusk|sun|frost|deep|river|wood|steppe|mountain|cave|coastal|volcanic|nocturnal|keen|stout|swift|enduring|regenerative|longlived|small|large|migratory|social|arcane)$")).count() == 10080,
+                "10 080 производных вариантов имеют уникальные ID и родительские связи");
         long baseRaceCount = d.races.values().stream().filter(r -> r.parent().isEmpty()).count();
         ok(d.races.size() == 452 && baseRaceCount == 420, "каталог содержит ровно 420 базовых рас и 32 совместимые подрасы: " + baseRaceCount + "/" + d.races.size());
 
@@ -257,6 +262,39 @@ public class OriginsTest {
         ok(o8.chooseClass("p:v", "blood_knight"), "с вампиризмом открыт: " + o8.lastError);
         flags.clear(); o8.setRace("p:h", "human"); o8.chooseClass("p:h", "ranger"); o8.chooseClass("p:h", "night_hunter"); flags.add("form:vampire");
         ok(!o8.chooseClass("p:h", "witch_hunter") && o8.lastError.contains("Несовместимо"), "охотник на ведьм не может быть вампиром: " + o8.lastError);
+
+        // Rare mixed inheritance and arcane heritage are persisted as bounded overlays.
+        Origins genetics = new Origins(d);
+        genetics.setRace("p:gen-a", "elf");
+        genetics.setRace("p:gen-b", "dwarf");
+        long rareSeed = -1;
+        for (long candidate = 0; candidate < 2_000_000; candidate++)
+            if (new Random(candidate).nextInt(Origins.MIXED_HERITAGE_ONE_IN) == 0) { rareSeed = candidate; break; }
+        boolean rareBirth = rareSeed >= 0 && genetics.inheritChild("n:gen-child", "p:gen-a", "p:gen-b", rareSeed);
+        Origins.Build geneticChild = genetics.build("n:gen-child");
+        ok(rareBirth && geneticChild.lineage.equals(List.of("p:gen-a", "p:gen-b"))
+                        && geneticChild.inheritedMods.size() <= 2 && !geneticChild.geneticAbilities.isEmpty(),
+                "редкое смешанное наследие ребёнка берёт ограниченные признаки обоих родителей");
+        ok(!genetics.inheritChild("n:gen-child", "p:gen-a", "p:gen-b", rareSeed)
+                        && genetics.lastError.contains("уже назначено"),
+                "повторное наследование не перезаписывает существующего ребёнка");
+        String geneticSave = genetics.toJson();
+        Origins geneticRestore = new Origins(d);
+        geneticRestore.fromJson(geneticSave);
+        ok(geneticRestore.toJson().equals(geneticSave)
+                        && geneticRestore.mods("n:gen-child").equals(genetics.mods("n:gen-child")),
+                "генетические признаки, родословная и поправки переживают сохранение");
+        long arcaneSeed = -1;
+        for (long candidate = 0; candidate < 5_000_000; candidate++)
+            if (new Random(candidate).nextInt(Origins.ARCANE_HERITAGE_ONE_IN) == 0) { arcaneSeed = candidate; break; }
+        boolean arcane = arcaneSeed >= 0 && genetics.weaveHeritage("n:gen-child", "saurian", arcaneSeed);
+        ok(arcane && genetics.build("n:gen-child").geneticTraits.stream().anyMatch(x -> x.equals("arcane:saurian")),
+                "магическое переплетение наследия с шансом 1 к 1000");
+        long ordinarySeed = 1;
+        while (new Random(ordinarySeed).nextInt(Origins.MIXED_HERITAGE_ONE_IN) == 0) ordinarySeed++;
+        ok(!genetics.inheritChild("n:ordinary-child", "p:gen-a", "p:gen-b", ordinarySeed)
+                        && genetics.peek("n:ordinary-child") == null,
+                "обычное рождение не создаёт гибрид и не расходует отдельную запись");
 
         // Concurrent commands must not both win the one-time race selection.
         dev.worldforge.mod.api.WorldForgeApi.revisions().resetForTests();
