@@ -244,6 +244,16 @@ public final class NpcModelCatalog extends SimplePreparableReloadListener<NpcMod
                 .findFirst();
     }
 
+    /** Finds an already decoded catalog profile whose GLB resource matches a component source. */
+    public static Optional<String> findDecodedProfileByModel(ResourceLocation modelResource) {
+        if (modelResource == null) return Optional.empty();
+        return definitions.values().stream()
+                .filter(definition -> modelResource.equals(definition.model()))
+                .map(definition -> definition.id().toString())
+                .filter(decodedModels::containsKey)
+                .sorted().findFirst();
+    }
+
     public static Optional<GlbModelLoader.Model> decoded(String id) {
         if (id == null || id.isBlank()) return Optional.empty();
         ResourceLocation key = ResourceLocation.tryParse(id);

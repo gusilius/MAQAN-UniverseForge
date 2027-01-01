@@ -118,6 +118,7 @@ public final class GlbPreviewRenderer {
 
         MultiBufferSource.BufferSource buffers = minecraft.renderBuffers().bufferSource();
         renderModelNodes(pose, buffers, modelId, model, animationPose, hiddenNodes);
+        renderExternalBodyParts(pose, buffers, modelId, model, animationPose);
         buffers.endBatch();
         pose.popPose();
         graphics.disableScissor();
@@ -146,6 +147,52 @@ public final class GlbPreviewRenderer {
         }
         return renderProfileInternal(graphics, modelId, model, x, y, width, height,
                 view, yaw, zoom, animationPose, hiddenNodes);
+    }
+
+    /**
+     * Draws external modular parts after the base model. A component is resolved only
+     * through the existing catalog, so resource reload, decoding and texture ownership
+     * remain centralized. Missing optional components never hide the base body.
+     */
+    private static void renderExternalBodyParts(PoseStack pose, MultiBufferSource buffers,
+                                                String baseId, GlbModelLoader.Model baseModel,
+                                                GlbAnimationSampler.Pose basePose) {
+        NpcModelCatalog.Definition definition = NpcModelCatalog.find(baseId).orElse(null);
+        if (definition == null || definition.bodyParts().isEmpty() || baseModel.nodes().isEmpty()) return;
+        Map<String, Matrix4f> anchors = new java.util.HashMap<>();
+        Map<Integer, Matrix4f> globals = new java.util.HashMap<>();
+        Set<Integer> children = new HashSet<>();
+        for (GlbModelLoader.Node node : baseModel.nodes())
+            for (int child : node.children())
+                if (child >= 0 && child < baseModel.nodes().size()) children.add(child);
+        for (int i = 0; i < baseModel.nodes().size(); i++)
+            if (!children.contains(i)) buildGlobal(baseModel, i, new Matrix4f(), globals, basePose, new HashSet<>(), 0);
+        for (int i = 0; i < baseModel.nodes().size(); i++) {
+            GlbModelLoader.Node node = baseModel.nodes().get(i);
+            Matrix4f matrix = globals.get(i);
+            if (matrix != null && node.name() != null)
+                anchors.putIfAbsent(node.name().toLowerCase(java.util.Locale.ROOT), matrix);
+        }
+        for (NpcModelCatalog.BodyPart part : definition.bodyParts().values()) {
+            if (part.sourceModel() == null) continue;
+            String componentId = NpcModelCatalog.findDecodedProfileByModel(part.sourceModel()).orElse(null);
+            if (componentId == null) continue;
+            GlbModelLoader.Model component = NpcModelCatalog.decoded(componentId).orElse(null);
+            if (component == null || component.meshes().isEmpty()) continue;
+            Matrix4f anchor = part.attachment().equals("root") ? new Matrix4f()
+                    : anchors.get(part.attachment().toLowerCase(java.util.Locale.ROOT));
+            if (anchor == null) continue;
+            float[] t = part.translation(), r = part.rotation(), s = part.scale();
+            pose.pushPose();
+            pose.last().pose().mul(anchor);
+            pose.translate(t[0], t[1], t[2]);
+            pose.mulPose(new Quaternionf().rotationXYZ(
+                    (float) Math.toRadians(r[0]), (float) Math.toRadians(r[1]), (float) Math.toRadians(r[2])));
+            pose.scale(s[0], s[1], s[2]);
+            pose.last().normal().set(new Matrix3f(pose.last().pose()).invert().transpose());
+            renderModelNodes(pose, buffers, componentId, component, null, java.util.Set.of());
+            pose.popPose();
+        }
     }
 
     private static void renderModelNodes(PoseStack pose, MultiBufferSource buffers,
