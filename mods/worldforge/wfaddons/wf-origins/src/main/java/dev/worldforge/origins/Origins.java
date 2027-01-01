@@ -332,6 +332,19 @@ public final class Origins {
             for (var stat : race.mods().entrySet()) stats.add(stat);
             abilities.putAll(race.innate());
         }
+        // Previously inherited traits can pass to another generation, but only as a single
+        // small fragment. The 1-in-500 birth gate remains the outer gate for this whole block.
+        stats.addAll(parent.inheritedMods.entrySet());
+        if (!parent.geneticTraits.isEmpty() && rng.nextBoolean())
+            child.geneticTraits.add(parent.geneticTraits.get(rng.nextInt(parent.geneticTraits.size())));
+        if (!parent.geneticAbilities.isEmpty() && rng.nextBoolean())
+            child.geneticAbilities.add(parent.geneticAbilities.get(rng.nextInt(parent.geneticAbilities.size())));
+        if (rng.nextBoolean() && !parent.bodyPlan.isEmpty() && !parent.covering.isEmpty()
+                && !parent.locomotion.isEmpty() && !parent.primarySense.isEmpty() && !parent.habitat.isEmpty()) {
+            child.bodyPlan = parent.bodyPlan; child.covering = parent.covering;
+            child.locomotion = parent.locomotion; child.primarySense = parent.primarySense;
+            child.habitat = parent.habitat;
+        }
         if (!stats.isEmpty()) {
             Map.Entry<String, Double> stat = stats.get(rng.nextInt(stats.size()));
             double inherited = stat.getValue() * (0.20 + rng.nextDouble() * 0.20);
