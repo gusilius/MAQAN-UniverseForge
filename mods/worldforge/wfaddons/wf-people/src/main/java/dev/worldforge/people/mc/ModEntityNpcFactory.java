@@ -25,7 +25,7 @@ final class ModEntityNpcFactory {
     static int update(ServerPlayer player, String rawUuid, String rawName, String profession,
                       String role, String behavior, String rawCulture, String rawTraits, int requestedAge,
                       String rawAttributes, String rawAbilities, String rawSkills,
-                      String rawEquipment, String rawCombatStats, String rawVisualProfile, String rawAnimationMapping) {
+                      String rawEquipment, String rawCombatStats, String rawVisualProfile, String rawAnimationMapping, String rawMorphWeights) {
         if (player == null || player.getServer() == null) return 0;
         dev.worldforge.people.mc.ExternalAbilityBridge.discover();
         final java.util.UUID uuid;
@@ -115,6 +115,13 @@ final class ModEntityNpcFactory {
                 || (!visualProfile.isBlank()
                 && net.minecraft.resources.ResourceLocation.tryParse(visualProfile) == null)) {
             player.sendSystemMessage(Component.literal("Некорректный ID визуального профиля."));
+            return 0;
+        }
+        final java.util.Map<String, Float> morphWeights;
+        try {
+            morphWeights = parseMorphWeights(rawMorphWeights);
+        } catch (IllegalArgumentException invalid) {
+            player.sendSystemMessage(Component.literal("Некорректные веса morph targets: " + invalid.getMessage()));
             return 0;
         }
         final java.util.Map<String, dev.worldforge.people.mc.client.NpcAnimationMapping.Playback> animationMappings;
@@ -308,6 +315,9 @@ final class ModEntityNpcFactory {
             String serializedAnimationMappings = dev.worldforge.people.mc.client.NpcAnimationMapping.serializePlayback(animationMappings);
             if (serializedAnimationMappings.isBlank()) character.props.remove("visual.animation_mapping");
             else character.props.put("visual.animation_mapping", serializedAnimationMappings);
+            String serializedMorphWeights = serializeMorphWeights(morphWeights);
+            if (serializedMorphWeights.isBlank()) character.props.remove("visual.morph_weights");
+            else character.props.put("visual.morph_weights", serializedMorphWeights);
             CharacterRegistry.recordCharacterMutation(character);
             MobCharacterAttributes.apply(mob, character);
             String abilityProjection = String.join(",", abilities);
@@ -374,6 +384,31 @@ final class ModEntityNpcFactory {
      * Splits equipment assignments on commas outside SNBT compounds and quoted strings.
      * SNBT itself commonly contains commas, so String.split(",") corrupts valid stacks.
      */
+
+    private static java.util.Map<String, Float> parseMorphWeights(String raw) {
+        java.util.Map<String, Float> result = new java.util.TreeMap<>();
+        if (raw == null || raw.isBlank() || raw.equalsIgnoreCase("none")) return java.util.Map.of();
+        if (raw.length() > 2048) throw new IllegalArgumentException("payload too long");
+        for (String entry : raw.split(",", -1)) {
+            String[] pair = entry.trim().split(":", -1);
+            if (pair.length != 2 || !pair[0].trim().matches("[0-9]{1,3}"))
+                throw new IllegalArgumentException("expected index:value");
+            int index = Integer.parseInt(pair[0].trim());
+            float value;
+            try { value = Float.parseFloat(pair[1].trim()); }
+            catch (NumberFormatException invalid) { throw new IllegalArgumentException("not a number"); }
+            if (index >= 64 || !Float.isFinite(value) || value < -1.0F || value > 1.0F
+                    || result.putIfAbsent(Integer.toString(index), value) != null)
+                throw new IllegalArgumentException("index/value out of range or duplicate");
+        }
+        return java.util.Map.copyOf(result);
+    }
+
+    private static String serializeMorphWeights(java.util.Map<String, Float> weights) {
+        return weights.entrySet().stream().sorted(java.util.Map.Entry.comparingByKey())
+                .map(entry -> entry.getKey() + ":" + Float.toString(entry.getValue()))
+                .collect(java.util.stream.Collectors.joining(","));
+    }
 
     private static java.util.Map<String, Double> parseCombatStats(String raw, ServerPlayer player) {
         java.util.Map<String, Double> values = new java.util.TreeMap<>();
