@@ -1100,9 +1100,12 @@ public class WFNpc extends PathfinderMob {
         for (int radius = 0; radius <= 6; radius++) {
             for (int dx = -radius; dx <= radius; dx++) for (int dz = -radius; dz <= radius; dz++) {
                 if (Math.max(Math.abs(dx), Math.abs(dz)) != radius) continue;
+                BlockPos column = new BlockPos(baseX + dx, serverLevel.getMinBuildHeight(), baseZ + dz);
+                // Never force-load a neighbouring chunk merely to find a landing site.
+                if (!serverLevel.hasChunkAt(column)) continue;
                 BlockPos feet = serverLevel.getHeightmapPos(
                         net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
-                        new BlockPos(baseX + dx, serverLevel.getMinBuildHeight(), baseZ + dz));
+                        column);
                 BlockPos floor = feet.below();
                 if (!serverLevel.hasChunkAt(feet) || !serverLevel.getBlockState(floor).isFaceSturdy(
                         serverLevel, floor, net.minecraft.core.Direction.UP)) continue;
@@ -1136,14 +1139,18 @@ public class WFNpc extends PathfinderMob {
                 input = new Vec3(input.x * (1.0D + 0.04D * tail), input.y,
                         input.z * (1.0D + 0.04D * tail));
         }
+        // A grounded take-off must inject lift before vanilla movement resolves ground
+        // friction/collision; otherwise the grounded branch would cancel flight every tick.
+        if (serverAi && biologicalFlightActive && wings >= 0.45D
+                && onGround() && !isInWater() && !isPassenger() && organEnergy() > 0.0D) {
+            Vec3 takeoff = getDeltaMovement();
+            setDeltaMovement(takeoff.x, Math.max(takeoff.y, 0.34D), takeoff.z);
+            hasImpulse = true;
+        }
         super.travel(input);
         if (!serverAi) return;
-        if (onGround()) {
+        if (onGround() && !biologicalFlightActive) {
             if (tickCount % 10 == 0) setOrganEnergy(organEnergy() + 1.0D);
-            biologicalFlightActive = false;
-            biologicalFlightLanding = false;
-            biologicalFlightTicks = 0;
-            biologicalLandingPos = null;
             return;
         }
         if (biologicalFlightActive && wings >= 0.45D && !isInWater() && !isPassenger()) {
@@ -1167,8 +1174,10 @@ public class WFNpc extends PathfinderMob {
                 getNavigation().moveTo(biologicalLandingPos.getX() + 0.5D,
                         biologicalLandingPos.getY(), biologicalLandingPos.getZ() + 0.5D, 0.9D);
             } else {
-                double targetY = getNavigation().getPath() == null ? getY() + 2.5D
-                        : getNavigation().getPath().getNextNode().y + 2.5D;
+                net.minecraft.world.level.pathfinder.Path path = getNavigation().getPath();
+                net.minecraft.world.level.pathfinder.Node next = path == null || path.isDone()
+                        ? null : path.getNextNode();
+                double targetY = next == null ? getY() + 2.5D : next.y + 2.5D;
                 lift = getY() < targetY ? 0.095D : -0.012D;
             }
             double horizontal = 1.0D + 0.10D * wings;
