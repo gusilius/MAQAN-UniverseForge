@@ -466,6 +466,20 @@ public final class GlbModelLoader {
                     int expected = "rotation".equals(path) ? 4 : ("weights".equals(path) ? -1 : 3);
                     if (expected > 0 && samplers.get(samplerIndex).components() != expected)
                         throw new IOException("Animation channel output dimensions do not match target path");
+                    if ("weights".equals(path)) {
+                        JsonObject targetNode = array(root, "nodes").get(nodeIndex).getAsJsonObject();
+                        int meshIndex = integer(targetNode, "mesh", -1);
+                        if (meshIndex < 0 || meshIndex >= meshes.size())
+                            throw new IOException("Morph animation target node has no valid mesh");
+                        int targetCount = meshes.get(meshIndex).weights().length;
+                        AnimationSampler sourceSampler = samplers.get(samplerIndex);
+                        int factor = "CUBICSPLINE".equals(sourceSampler.interpolation()) ? 3 : 1;
+                        if (targetCount <= 0 || (long) sourceSampler.times().length * targetCount * factor
+                                != sourceSampler.values().length)
+                            throw new IOException("Morph animation output count does not match target mesh weights");
+                        samplers.set(samplerIndex, new AnimationSampler(sourceSampler.times(),
+                                sourceSampler.values(), sourceSampler.interpolation(), targetCount));
+                    }
                     channels.add(new AnimationChannel(samplerIndex, nodeIndex, path));
                 }
                 result.add(new Animation(string(animation, "name", "animation_" + result.size()),
