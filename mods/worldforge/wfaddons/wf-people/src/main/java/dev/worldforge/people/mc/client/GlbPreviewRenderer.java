@@ -471,7 +471,7 @@ public final class GlbPreviewRenderer {
                                          java.util.Set<String> hiddenNodes) {
         if (model.nodes().isEmpty()) {
             for (GlbModelLoader.Mesh mesh : model.meshes())
-                emitMesh(buffers, modelId, pose.last().pose(), pose.last().normal(), mesh, model);
+                emitMesh(buffers, modelId, pose.last().pose(), pose.last().normal(), mesh, model, mesh.weights());
             return;
         }
         Map<Integer, Matrix4f> globals = new java.util.HashMap<>();
@@ -714,7 +714,7 @@ public final class GlbPreviewRenderer {
         int previousLight = ACTIVE_LIGHT.get();
         ACTIVE_LIGHT.set(packedLight);
         try {
-            renderModelNodes(pose, buffers, modelId, model, animationPose);
+            renderModelNodes(pose, buffers, modelId, model, animationPose, java.util.Set.of());
             renderExternalBodyParts(pose, buffers, modelId, model, animationPose,
                     expressedOrgans, encodedPotential, ageYears);
         } finally {
