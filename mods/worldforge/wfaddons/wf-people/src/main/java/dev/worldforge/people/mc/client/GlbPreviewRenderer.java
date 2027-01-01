@@ -635,8 +635,10 @@ public final class GlbPreviewRenderer {
             GlbModelLoader.Mesh mesh = model.meshes().get(node.mesh());
             if (node.skin() >= 0 && node.skin() < model.skins().size())
                 emitSkinnedMesh(buffers, modelId, pose.last().pose(), pose.last().normal(),
-                        mesh, model, model.skins().get(node.skin()), globals.get(nodeIndex), globals);
-            else emitMesh(buffers, modelId, pose.last().pose(), pose.last().normal(), mesh, model);
+                        mesh, model, model.skins().get(node.skin()), globals.get(nodeIndex), globals,
+                        effectiveMorphWeights(node, mesh, animationPose, nodeIndex));
+            else emitMesh(buffers, modelId, pose.last().pose(), pose.last().normal(), mesh, model,
+                    effectiveMorphWeights(node, mesh, animationPose, nodeIndex));
         }
         for (int child : node.children())
             renderNode(pose, buffers, modelId, model, child, visited, depth + 1, animationPose, globals, hiddenNodes);
@@ -648,9 +650,9 @@ public final class GlbPreviewRenderer {
                                         Matrix4f modelPose, Matrix3f modelNormal,
                                         GlbModelLoader.Mesh mesh, GlbModelLoader.Model model,
                                         GlbModelLoader.Skin skin, Matrix4f meshGlobal,
-                                        Map<Integer, Matrix4f> globals) {
+                                        Map<Integer, Matrix4f> globals, float[] morphWeights) {
         if (meshGlobal == null || skin.joints().length == 0) {
-            emitMesh(buffers, modelId, modelPose, modelNormal, mesh, model); return;
+            emitMesh(buffers, modelId, modelPose, modelNormal, mesh, model, morphWeights); return;
         }
         Matrix4f inverseMesh = new Matrix4f(meshGlobal).invert();
         Matrix4f[] jointMatrices = new Matrix4f[skin.joints().length];
@@ -672,7 +674,9 @@ public final class GlbPreviewRenderer {
                         textureFor(minecraft(), modelId, primitive.material()))),
                         modelPose, modelNormal, primitive, model.materials()); continue;
             }
-            float[] positions = primitive.positions(), normals = primitive.normals(), uv = primitive.uv();
+            float[] positions = applyMorph(primitive.positions(), primitive.morphTargets(), morphWeights, false);
+            float[] normals = applyMorph(primitive.normals(), primitive.morphTargets(), morphWeights, true);
+            float[] uv = primitive.uv();
             int[] indices = primitive.indices();
             int[] joints0 = primitive.joints(), joints1 = primitive.joints1();
             float[] weights0 = primitive.weights(), weights1 = primitive.weights1();
@@ -716,12 +720,43 @@ public final class GlbPreviewRenderer {
 
     private static void emitMesh(MultiBufferSource buffers, String modelId,
                                  Matrix4f matrix, Matrix3f normalMatrix,
-                                 GlbModelLoader.Mesh mesh, GlbModelLoader.Model model) {
+                                 GlbModelLoader.Mesh mesh, GlbModelLoader.Model model, float[] morphWeights) {
         for (GlbModelLoader.Primitive primitive : mesh.primitives()) {
             VertexConsumer vertices = buffers.getBuffer(RenderType.entityCutoutNoCull(
                     textureFor(Minecraft.getInstance(), modelId, primitive.material())));
-            emitPrimitive(vertices, matrix, normalMatrix, primitive, model.materials());
+            GlbModelLoader.Primitive morphed = new GlbModelLoader.Primitive(
+                    applyMorph(primitive.positions(), primitive.morphTargets(), morphWeights, false),
+                    applyMorph(primitive.normals(), primitive.morphTargets(), morphWeights, true),
+                    primitive.uv(), primitive.indices(), primitive.joints(), primitive.weights(),
+                    primitive.joints1(), primitive.weights1(), primitive.material());
+            emitPrimitive(vertices, matrix, normalMatrix, morphed, model.materials());
         }
+    }
+
+    private static float[] effectiveMorphWeights(GlbModelLoader.Node node, GlbModelLoader.Mesh mesh,
+                                                    GlbAnimationSampler.Pose pose, int nodeIndex) {
+        float[] defaults = node.weights().length == 0 ? mesh.weights() : node.weights();
+        if (pose == null || pose.morphWeights().get(nodeIndex) == null) return defaults;
+        return pose.morphWeights().get(nodeIndex);
+    }
+
+    private static float[] applyMorph(float[] base, java.util.List<GlbModelLoader.MorphTarget> targets,
+                                      float[] weights, boolean normals) {
+        if (base.length == 0 || targets.isEmpty() || weights == null || weights.length == 0) return base;
+        float[] out = base.clone();
+        int count = Math.min(targets.size(), weights.length);
+        for (int targetIndex = 0; targetIndex < count; targetIndex++) {
+            float weight = weights[targetIndex];
+            if (!Float.isFinite(weight) || Math.abs(weight) < 1.0e-7F) continue;
+            float[] delta = normals ? targets.get(targetIndex).normals() : targets.get(targetIndex).positions();
+            if (delta.length != out.length) continue;
+            for (int i = 0; i < out.length; i++) out[i] += delta[i] * weight;
+        }
+        if (normals) for (int i = 0; i + 2 < out.length; i += 3) {
+            float length = (float)Math.sqrt(out[i]*out[i] + out[i+1]*out[i+1] + out[i+2]*out[i+2]);
+            if (length > 1.0e-7F) { out[i] /= length; out[i+1] /= length; out[i+2] /= length; }
+        }
+        return out;
     }
 
     private static void ensureWhiteTexture(Minecraft minecraft) {
