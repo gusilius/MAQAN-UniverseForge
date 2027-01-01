@@ -44,9 +44,16 @@ public final class GlbModelLoader {
             this(positions, normals, uv, indices, joints, weights, new int[0], new float[0], List.of(), material);
         }
     }
-    public record Mesh(String name, List<Primitive> primitives) {}
+    public record Mesh(String name, List<Primitive> primitives, float[] weights) {
+        public Mesh(String name, List<Primitive> primitives) { this(name, primitives, new float[0]); }
+    }
     public record Node(String name, int mesh, int skin, int[] children,
-                       float[] translation, float[] rotation, float[] scale, float[] matrix) {}
+                       float[] translation, float[] rotation, float[] scale, float[] matrix, float[] weights) {
+        public Node(String name, int mesh, int skin, int[] children, float[] translation,
+                    float[] rotation, float[] scale, float[] matrix) {
+            this(name, mesh, skin, children, translation, rotation, scale, matrix, new float[0]);
+        }
+    }
     public record Skin(String name, int[] joints, float[] inverseBindMatrices, int skeleton) {}
     public record AnimationSampler(float[] times, float[] values, String interpolation, int components) {}
     public record AnimationChannel(int sampler, int node, String path) {}
@@ -288,7 +295,15 @@ public final class GlbModelLoader {
                     triangles += indices.length / 3;
                     primitives.add(new Primitive(positions, normals, uv, indices, joints, weights, joints1, weights1, morphTargets, material));
                 }
-                result.add(new Mesh(string(mesh, "name", "mesh_" + result.size()), List.copyOf(primitives)));
+                int targetCount = primitives.isEmpty() ? 0 : primitives.get(0).morphTargets().size();
+                for (Primitive primitive : primitives)
+                    if (primitive.morphTargets().size() != targetCount)
+                        throw new IOException("All primitives in a mesh must expose the same morph target count");
+                float[] meshWeights = floats(mesh.getAsJsonArray("weights"), new float[targetCount]);
+                if (meshWeights.length != 0 && meshWeights.length != targetCount)
+                    throw new IOException("Mesh morph weight count differs from target count");
+                validateMorphWeights(meshWeights, "Mesh morph weights");
+                result.add(new Mesh(string(mesh, "name", "mesh_" + result.size()), List.copyOf(primitives), meshWeights));
             }
             return result;
         }
@@ -327,9 +342,15 @@ public final class GlbModelLoader {
                         floats(node.getAsJsonArray("translation"), new float[]{0,0,0}),
                         floats(node.getAsJsonArray("rotation"), new float[]{0,0,0,1}),
                         floats(node.getAsJsonArray("scale"), new float[]{1,1,1}),
-                        floats(node.getAsJsonArray("matrix"), new float[0])));
+                        floats(node.getAsJsonArray("matrix"), new float[0]),
+                        floats(node.getAsJsonArray("weights"), new float[0])));
             }
             return result;
+        }
+
+        private static void validateMorphWeights(float[] weights, String label) throws IOException {
+            for (float weight : weights)
+                if (!Float.isFinite(weight)) throw new IOException(label + " contain a non-finite value");
         }
 
         private List<Skin> decodeSkins() throws IOException {
@@ -367,6 +388,13 @@ public final class GlbModelLoader {
                         throw new IOException("Node child index is invalid");
                 if (node.skin() >= 0 && node.mesh() < 0)
                     throw new IOException("Node references a skin without a mesh");
+                if (node.mesh() >= 0) {
+                    Mesh mesh = meshes.get(node.mesh());
+                    int targetCount = mesh.weights().length;
+                    if (node.weights().length != 0 && node.weights().length != targetCount)
+                        throw new IOException("Node morph weight count differs from mesh target count");
+                    validateMorphWeights(node.weights(), "Node morph weights");
+                }
                 if (node.skin() >= 0) {
                     Skin skin = skins.get(node.skin());
                     for (Primitive primitive : meshes.get(node.mesh()).primitives()) {
