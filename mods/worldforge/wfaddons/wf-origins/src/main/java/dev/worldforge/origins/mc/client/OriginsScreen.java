@@ -15,6 +15,7 @@ public class OriginsScreen extends Screen {
     private static final String[] TABS = {"Класс", "Раса", "Профессии", "Итог"};
     private Map<String, Object> m = new LinkedHashMap<>();
     private List<Map<String, Object>> classes = new ArrayList<>(), races = new ArrayList<>(), profs = new ArrayList<>();
+    private final Map<String, List<Map<String, Object>>> raceChildren = new LinkedHashMap<>();
     private int tab, refresh, retrainIn, scrollR, scrollP;
     private String selClass = "", selRace = "", selProf = "";
     private final Consumer<String> cmd;
@@ -27,6 +28,9 @@ public class OriginsScreen extends Screen {
     public void setModel(String payload) {
         m = stringObjectMap(Json.parse(payload));
         classes = maps("classTree"); races = maps("raceTree"); profs = maps("profTree");
+        raceChildren.clear();
+        for (var race : races) if (!str(race, "parent").isEmpty())
+            raceChildren.computeIfAbsent(str(race, "parent"), ignored -> new ArrayList<>()).add(race);
         retrainIn = num(m.get("retrainIn"));
         if (selClass.isEmpty() && !classes.isEmpty()) for (var c : classes) if ("current".equals(str(c, "state"))) selClass = str(c, "id");
     }
@@ -220,7 +224,8 @@ public class OriginsScreen extends Screen {
         int yy = top + 4, rowH = 14, idx = 0, limit = top + bh - rowH;
         for (var r : races) if (str(r, "parent").isEmpty()) {
             if (idx++ >= scrollR && yy <= limit) yy = raceRow(g, r, x + 14, yy, lw - 8, 0, mx, my, rowH);
-            for (var s : races) if (str(s, "parent").equals(str(r, "id"))) { if (idx++ >= scrollR && yy <= limit) yy = raceRow(g, s, x + 14, yy, lw - 8, 1, mx, my, rowH); }
+            for (var child : raceChildren.getOrDefault(str(r, "id"), List.of()))
+                if (idx++ >= scrollR && yy <= limit) yy = raceRow(g, child, x + 14, yy, lw - 8, 1, mx, my, rowH);
         }
         WFUi.scrollbar(g, x + lw + 2, top + 2, bh - 4, races.size() * rowH, scrollR * rowH);
         int rx = x + lw + 20, rw = W - lw - 30;
@@ -229,9 +234,15 @@ public class OriginsScreen extends Screen {
         for (var rr : races) if (str(rr, "id").equals(selRace)) r = rr;
         if (r == null) { g.drawString(font, "Выберите расу слева.", rx + 10, top + 8, WFUi.MUTED); return; }
         WFUi.swatch(g, rx + 10, top + 8, num(r.get("color")));
-        g.drawString(font, str(r, "name"), rx + 30, top + 8, WFUi.GOLD);
+        String displayName = str(m, "raceDisplayName");
+        boolean customHeritage = !displayName.isEmpty() && str(m, "race").equals(str(r, "id"));
+        g.drawString(font, customHeritage ? font.plainSubstrByWidth(displayName, rw - 40) : str(r, "name"), rx + 30, top + 8, WFUi.GOLD);
         if (!str(r, "parent").isEmpty()) g.drawString(font, "подраса: " + raceName(str(r, "parent")), rx + 30, top + 20, WFUi.MUTED);
         int ty = wrap(g, str(r, "desc"), rx + 10, top + 38, rw - 20, WFUi.TX) + 6;
+        if (customHeritage) {
+            for (Object trait : list(m, "geneticTraits")) { if (ty > top + bh - 68) break; ty = wrap(g, "Наследие: " + trait, rx + 10, ty, rw - 20, WFUi.GOOD) + 2; }
+            for (Object ability : list(m, "geneticAbilities")) { if (ty > top + bh - 68) break; ty = wrap(g, "Способность: " + ability, rx + 10, ty, rw - 20, WFUi.INFO) + 2; }
+        }
         for (var e : stringObjectMap(r.get("innate")).entrySet()) { g.drawString(font, "• " + e.getKey() + ": " + e.getValue(), rx + 10, ty, WFUi.GOOD); ty += 11; }
         String id = str(r, "id");
         boolean has = !str(m, "race").isEmpty();
