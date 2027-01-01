@@ -1103,6 +1103,36 @@ public class WFNpc extends PathfinderMob {
      * Biological locomotion uses the existing PathfinderMob travel pipeline. Wings provide
      * a controlled glide (not creative flight); fins improve submerged movement.
      */
+    private boolean isSafeBiologicalLanding(ServerLevel serverLevel, BlockPos feet) {
+        if (feet == null || !serverLevel.hasChunkAt(feet) || !serverLevel.hasChunkAt(feet.above()))
+            return false;
+        BlockPos floor = feet.below();
+        if (!serverLevel.getBlockState(floor).isFaceSturdy(
+                serverLevel, floor, net.minecraft.core.Direction.UP)) return false;
+        net.minecraft.world.level.block.state.BlockState floorState = serverLevel.getBlockState(floor);
+        net.minecraft.world.level.block.state.BlockState feetState = serverLevel.getBlockState(feet);
+        net.minecraft.world.level.block.state.BlockState headState = serverLevel.getBlockState(feet.above());
+        // A collision-free column is not necessarily a survivable landing surface.
+        if (isBiologicalLandingHazard(floorState) || isBiologicalLandingHazard(feetState)
+                || isBiologicalLandingHazard(headState)) return false;
+        if (!serverLevel.getFluidState(feet).isEmpty()
+                || !serverLevel.getFluidState(feet.above()).isEmpty()) return false;
+        AABB box = getBoundingBox().move(feet.getX() + 0.5D - getX(),
+                feet.getY() - getY(), feet.getZ() + 0.5D - getZ());
+        return serverLevel.noCollision(this, box);
+    }
+
+    private boolean isBiologicalLandingHazard(net.minecraft.world.level.block.state.BlockState state) {
+        return state.is(net.minecraft.world.level.block.Blocks.CACTUS)
+                || state.is(net.minecraft.world.level.block.Blocks.MAGMA_BLOCK)
+                || state.is(net.minecraft.world.level.block.Blocks.CAMPFIRE)
+                || state.is(net.minecraft.world.level.block.Blocks.SOUL_CAMPFIRE)
+                || state.is(net.minecraft.world.level.block.Blocks.FIRE)
+                || state.is(net.minecraft.world.level.block.Blocks.SOUL_FIRE)
+                || state.is(net.minecraft.world.level.block.Blocks.SWEET_BERRY_BUSH)
+                || state.is(net.minecraft.world.level.block.Blocks.WITHER_ROSE);
+    }
+
     private BlockPos findSafeBiologicalLanding(ServerLevel serverLevel, double centerX, double centerZ) {
         int baseX = net.minecraft.util.Mth.floor(centerX);
         int baseZ = net.minecraft.util.Mth.floor(centerZ);
@@ -1115,14 +1145,7 @@ public class WFNpc extends PathfinderMob {
                 BlockPos feet = serverLevel.getHeightmapPos(
                         net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
                         column);
-                BlockPos floor = feet.below();
-                if (!serverLevel.hasChunkAt(feet) || !serverLevel.getBlockState(floor).isFaceSturdy(
-                        serverLevel, floor, net.minecraft.core.Direction.UP)) continue;
-                if (!serverLevel.getFluidState(feet).isEmpty()
-                        || !serverLevel.getFluidState(feet.above()).isEmpty()) continue;
-                AABB box = getBoundingBox().move(feet.getX() + 0.5D - getX(),
-                        feet.getY() - getY(), feet.getZ() + 0.5D - getZ());
-                if (serverLevel.noCollision(this, box)) return feet.immutable();
+                if (isSafeBiologicalLanding(serverLevel, feet)) return feet.immutable();
             }
         }
         return null;
@@ -1180,6 +1203,12 @@ public class WFNpc extends PathfinderMob {
                     || !hasCommandedMove) biologicalFlightLanding = true;
             if (!biologicalFlightLanding && distanceToSqr(commandedFinalX, getY(), commandedFinalZ) < 100.0D)
                 biologicalFlightLanding = true;
+            if (biologicalFlightLanding && biologicalLandingPos != null
+                    && !isSafeBiologicalLanding(serverLevel, biologicalLandingPos)) {
+                // Terrain may change while the NPC is airborne; never trust a cached
+                // landing point without checking its support, hazards and full body box.
+                biologicalLandingPos = null;
+            }
             if (biologicalFlightLanding && biologicalLandingPos == null) {
                 // Prefer a safe site near the destination, then search around the NPC.
                 biologicalLandingPos = findSafeBiologicalLanding(serverLevel,
@@ -1188,7 +1217,7 @@ public class WFNpc extends PathfinderMob {
                 if (biologicalLandingPos == null)
                     biologicalLandingPos = findSafeBiologicalLanding(serverLevel, getX(), getZ());
                 // If terrain is unsuitable or unloaded, keep a controlled descent over
-                // the current column instead of cancelling landing and hovering forever.
+                // the current column instead of cancelling landing or hovering forever.
             }
             Vec3 velocity = getDeltaMovement();
             double lift;
