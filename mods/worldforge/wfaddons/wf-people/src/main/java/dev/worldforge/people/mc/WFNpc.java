@@ -379,11 +379,17 @@ public class WFNpc extends PathfinderMob {
         commandedBlockFailed = false;
         setTarget(null);
         hasCommandedMove = true;
-        if (organMaturity("wings") >= 0.45D && organEnergy() >= 20.0D
-                && distanceToSqr(x, getY(), z) >= 144.0D) {
+        boolean canStartFlight = organMaturity("wings") >= 0.45D && organEnergy() >= 20.0D
+                && distanceToSqr(x, getY(), z) >= 144.0D;
+        if (canStartFlight) {
             biologicalFlightActive = true;
             biologicalFlightLanding = false;
             biologicalFlightTicks = 0;
+            biologicalLandingPos = null;
+        } else if (biologicalFlightActive) {
+            // A replacement short order must not inherit the old flight mode.
+            // Finish with a controlled landing instead of continuing powered flight.
+            biologicalFlightLanding = true;
             biologicalLandingPos = null;
         }
         getNavigation().stop();
@@ -1431,6 +1437,11 @@ public class WFNpc extends PathfinderMob {
             tag.putLong("wf_work_progress_pos", commandedProgressBlock.asLong());
             tag.putInt("wf_work_progress", commandedBlockProgress);
         }
+        tag.putBoolean("wf_bio_flight", biologicalFlightActive);
+        tag.putBoolean("wf_bio_flight_landing", biologicalFlightLanding);
+        tag.putInt("wf_bio_flight_ticks", Math.max(0, Math.min(360, biologicalFlightTicks)));
+        if (biologicalLandingPos != null)
+            tag.putLong("wf_bio_landing_pos", biologicalLandingPos.asLong());
         tag.putInt("wf_variant", variant());
     }
 
@@ -1478,6 +1489,22 @@ public class WFNpc extends PathfinderMob {
                 commandedProgressBlock = progressPos.immutable();
                 commandedBlockProgress = Math.max(0, Math.min(199, tag.getInt("wf_work_progress")));
             }
+        }
+        biologicalFlightActive = tag.getBoolean("wf_bio_flight");
+        biologicalFlightLanding = tag.getBoolean("wf_bio_flight_landing");
+        biologicalFlightTicks = Math.max(0, Math.min(360, tag.getInt("wf_bio_flight_ticks")));
+        biologicalLandingPos = tag.contains("wf_bio_landing_pos")
+                ? BlockPos.of(tag.getLong("wf_bio_landing_pos")).immutable() : null;
+        // Do not restore powered flight if the entity is grounded, has lost its wings,
+        // or its persisted energy is exhausted. Airborne entities resume in landing mode.
+        if (onGround() || organMaturity("wings") < 0.45D || organEnergy() <= 0.0D) {
+            biologicalFlightActive = false;
+            biologicalFlightLanding = false;
+            biologicalFlightTicks = 0;
+            biologicalLandingPos = null;
+        } else if (biologicalFlightActive) {
+            biologicalFlightLanding = true;
+            biologicalLandingPos = null; // Revalidate the site against the newly loaded world.
         }
         this.entityData.set(VARIANT, tag.getInt("wf_variant"));
     }
