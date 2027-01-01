@@ -76,15 +76,6 @@ public final class GlbPreviewRenderer {
                                                   int x, int y, int width, int height, View view,
                                                   float yawDegrees, float zoom,
                                                   GlbAnimationSampler.Pose animationPose,
-                                         java.util.Set<String> hiddenNodes) {
-        return renderProfileInternal(graphics, modelId, model, x, y, width, height, view, yaw, zoom, animationPose, java.util.Set.of());
-    }
-
-    private static boolean renderProfileInternal(GuiGraphics graphics, String modelId,
-                                                  GlbModelLoader.Model model,
-                                                  int x, int y, int width, int height, View view,
-                                                  float yawDegrees, float zoom,
-                                                  GlbAnimationSampler.Pose animationPose,
                                                   java.util.Set<String> hiddenNodes) {
         if (model == null || model.meshes().isEmpty() || width < 12 || height < 12) return false;
         Minecraft minecraft = Minecraft.getInstance();
@@ -150,7 +141,8 @@ public final class GlbPreviewRenderer {
 
     private static void renderModelNodes(PoseStack pose, MultiBufferSource buffers,
                                          String modelId, GlbModelLoader.Model model,
-                                         GlbAnimationSampler.Pose animationPose) {
+                                         GlbAnimationSampler.Pose animationPose,
+                                         java.util.Set<String> hiddenNodes) {
         if (model.nodes().isEmpty()) {
             for (GlbModelLoader.Mesh mesh : model.meshes())
                 emitMesh(buffers, modelId, pose.last().pose(), pose.last().normal(), mesh, model);
@@ -168,7 +160,7 @@ public final class GlbPreviewRenderer {
         for (int i = 0; i < model.nodes().size(); i++)
             if (!children.contains(i)) renderNode(pose, buffers, modelId, model, i, visited, 0, animationPose, globals, hiddenNodes);
         for (int i = 0; i < model.nodes().size(); i++)
-            if (!visited.contains(i)) renderNode(pose, buffers, modelId, model, i, visited, 0, animationPose, globals);
+            if (!visited.contains(i)) renderNode(pose, buffers, modelId, model, i, visited, 0, animationPose, globals, hiddenNodes);
     }
 
     private static Matrix4f localMatrix(GlbModelLoader.Node node, GlbAnimationSampler.Pose animationPose,
