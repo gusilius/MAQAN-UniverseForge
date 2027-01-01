@@ -1655,6 +1655,17 @@ public class WFNpc extends PathfinderMob {
         patrolOriginZ = tag.getDouble("wf_patrol_oz");
         patrolDestinationX = tag.getDouble("wf_patrol_dx");
         patrolDestinationZ = tag.getDouble("wf_patrol_dz");
+        // Old or corrupted entity NBT can contain NaN/infinite patrol coordinates.
+        // Keep a valid active movement leg, but disable the cyclic patrol transition
+        // so reaching its endpoint cannot poison the next waypoint calculation.
+        boolean validPatrol = Double.isFinite(patrolOriginX) && Double.isFinite(patrolOriginZ)
+                && Double.isFinite(patrolDestinationX) && Double.isFinite(patrolDestinationZ)
+                && Math.abs(patrolOriginX) <= 30_000_000 && Math.abs(patrolOriginZ) <= 30_000_000
+                && Math.abs(patrolDestinationX) <= 30_000_000 && Math.abs(patrolDestinationZ) <= 30_000_000;
+        if (patrolOrder && !validPatrol) {
+            patrolOrder = false;
+            patrolReturning = false;
+        }
         postX = tag.getInt("wf_post_x");
         postZ = tag.getInt("wf_post_z");
         queuedMoveOrders.clear();
