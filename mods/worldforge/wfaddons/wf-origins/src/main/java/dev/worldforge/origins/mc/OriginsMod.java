@@ -151,6 +151,11 @@ public class OriginsMod {
                 .then(Commands.literal("info").executes(c -> show(c.getSource())))
                 .then(Commands.literal("retrain").executes(c -> act(c.getSource(), "retrain", "")))
                 .then(Commands.literal("race").then(Commands.argument("id", StringArgumentType.word()).executes(c -> act(c.getSource(), "race", StringArgumentType.getString(c, "id")))))
+                .then(Commands.literal("custom")
+                        .then(Commands.argument("base", StringArgumentType.word())
+                                .then(Commands.argument("name", StringArgumentType.greedyString())
+                                        .executes(c -> act(c.getSource(), "custom",
+                                                StringArgumentType.getString(c, "base") + "|" + StringArgumentType.getString(c, "name"))))))
                 .then(Commands.literal("class").then(Commands.argument("id", StringArgumentType.word()).executes(c -> act(c.getSource(), "class", StringArgumentType.getString(c, "id")))))
                 .then(Commands.literal("learn").then(Commands.argument("id", StringArgumentType.word()).executes(c -> act(c.getSource(), "learn", StringArgumentType.getString(c, "id")))))
                 .then(Commands.literal("drop").then(Commands.argument("id", StringArgumentType.word()).executes(c -> act(c.getSource(), "drop", StringArgumentType.getString(c, "id")))))
@@ -219,6 +224,17 @@ public class OriginsMod {
                         String message;
                         switch (what) {
                             case "race" -> { ok = ORIGINS.setRace(o, id); message = "Раса выбрана."; }
+                            case "custom" -> {
+                                int split = id.indexOf('|');
+                                if (split <= 0 || split == id.length() - 1) {
+                                    ok = false; message = "Формат: /wforigin custom <базовая_раса> <имя>";
+                                } else {
+                                    String base = id.substring(0, split);
+                                    String name = id.substring(split + 1);
+                                    ok = ORIGINS.createCustomRace(o, base, name, Map.of(), List.of(), List.of());
+                                    message = ok ? "Собственное происхождение создано на основе " + base + "." : ORIGINS.lastError;
+                                }
+                            }
                             case "class" -> { ok = ORIGINS.chooseClass(o, id); message = "Класс выбран."; }
                             case "learn" -> { ok = ORIGINS.learn(o, id); message = "Профессия изучена."; }
                             case "retrain" -> {
