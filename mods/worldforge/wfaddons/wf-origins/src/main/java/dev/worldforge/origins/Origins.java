@@ -315,7 +315,7 @@ public final class Origins {
         if (childOwner == null || childOwner.isBlank() || firstParent == null || secondParent == null
                 || firstParent.isBlank() || secondParent.isBlank() || firstParent.equals(secondParent))
             throw new IllegalArgumentException("Для наследования нужны два разных родителя и владелец ребёнка");
-        if (builds.containsKey(childOwner)) { lastError = "Происхождение ребёнка уже назначено."; return false; }
+        Build existingChild = builds.get(childOwner);
         Build a = builds.get(firstParent), b = builds.get(secondParent);
         if (a == null || b == null || a.race.isEmpty() || b.race.isEmpty()
                 || !activeDefs.races().containsKey(a.race) || !activeDefs.races().containsKey(b.race)) {
@@ -323,8 +323,8 @@ public final class Origins {
         }
         Random rng = new Random(seed);
         if (rng.nextInt(MIXED_HERITAGE_ONE_IN) != 0) return false;
-        Build child = new Build();
-        child.race = rng.nextBoolean() ? a.race : b.race;
+        Build child = existingChild == null ? new Build() : copy(existingChild);
+        if (child.race.isEmpty()) child.race = rng.nextBoolean() ? a.race : b.race;
         child.lineage.add(firstParent); child.lineage.add(secondParent);
         inheritFromParent(child, a, firstParent, rng);
         inheritFromParent(child, b, secondParent, rng);
