@@ -384,12 +384,15 @@ public class WFNpc extends PathfinderMob {
         boolean canStartFlight = organMaturity("wings") >= 0.45D && organEnergy() >= 20.0D
                 && !isInWater() && !isPassenger()
                 && distanceToSqr(x, getY(), z) >= 144.0D;
-        if (canStartFlight) {
+        if (canStartFlight && !biologicalFlightActive) {
+            // Repeated follow/waypoint refreshes are still the same flight order.
+            // Do not reset the flight timer or cancel an established landing on
+            // every refresh; only a genuinely inactive flyer may enter take-off.
             biologicalFlightActive = true;
             biologicalFlightLanding = false;
             biologicalFlightTicks = 0;
             biologicalLandingPos = null;
-        } else if (biologicalFlightActive) {
+        } else if (!canStartFlight && biologicalFlightActive) {
             // A replacement short order must not inherit the old flight mode.
             // Finish with a controlled landing instead of continuing powered flight.
             biologicalFlightLanding = true;
