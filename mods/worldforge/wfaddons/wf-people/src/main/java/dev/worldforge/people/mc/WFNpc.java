@@ -392,7 +392,10 @@ public class WFNpc extends PathfinderMob {
             biologicalFlightLanding = true;
             biologicalLandingPos = null;
         }
-        getNavigation().stop();
+        // Keep the path created by setNextCommandWaypoint while powered flight is
+        // active: travel() reads its next node to steer altitude and vanilla navigation
+        // supplies horizontal acceleration. Stopping it here leaves the flyer hovering.
+        if (!biologicalFlightActive) getNavigation().stop();
         return true;
     }
 
@@ -1209,8 +1212,17 @@ public class WFNpc extends PathfinderMob {
                 net.minecraft.world.level.pathfinder.Path path = getNavigation().getPath();
                 net.minecraft.world.level.pathfinder.Node next = path == null || path.isDone()
                         ? null : path.getNextNode();
-                double targetY = next == null ? getY() + 2.5D : next.y + 2.5D;
-                lift = getY() < targetY ? 0.095D : -0.012D;
+                if (next == null) {
+                    // A powered flyer without a live route has no meaningful altitude
+                    // target. Begin the normal landing flow rather than climbing in place
+                    // and draining energy indefinitely.
+                    biologicalFlightLanding = true;
+                    biologicalLandingPos = findSafeBiologicalLanding(serverLevel, getX(), getZ());
+                    lift = -0.045D;
+                } else {
+                    double targetY = next.y + 2.5D;
+                    lift = getY() < targetY ? 0.095D : -0.012D;
+                }
             }
             double horizontal = 1.0D + 0.10D * wings;
             setDeltaMovement(velocity.x * horizontal, lift, velocity.z * horizontal);
