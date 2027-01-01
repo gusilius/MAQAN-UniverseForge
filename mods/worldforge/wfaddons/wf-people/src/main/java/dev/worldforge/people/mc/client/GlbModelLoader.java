@@ -35,11 +35,13 @@ public final class GlbModelLoader {
     private GlbModelLoader() {}
 
     public record Material(float[] baseColor, float metallic, float roughness, int baseColorTexture) {}
+    public record MorphTarget(float[] positions, float[] normals) {}
     public record Primitive(float[] positions, float[] normals, float[] uv, int[] indices,
-                            int[] joints, float[] weights, int[] joints1, float[] weights1, int material) {
+                            int[] joints, float[] weights, int[] joints1, float[] weights1,
+                            List<MorphTarget> morphTargets, int material) {
         public Primitive(float[] positions, float[] normals, float[] uv, int[] indices,
                          int[] joints, float[] weights, int material) {
-            this(positions, normals, uv, indices, joints, weights, new int[0], new float[0], material);
+            this(positions, normals, uv, indices, joints, weights, new int[0], new float[0], List.of(), material);
         }
     }
     public record Mesh(String name, List<Primitive> primitives) {}
@@ -279,15 +281,40 @@ public final class GlbModelLoader {
                             ? readInts(index(primitive, "indices"), 1) : sequential(count);
                     if (indices.length % 3 != 0) throw new IOException("TRIANGLES index count is not divisible by three");
                     for (int value : indices) if (value < 0 || value >= count) throw new IOException("Mesh index is out of range");
+                    List<MorphTarget> morphTargets = decodeMorphTargets(primitive, count, normals.length != 0);
                     int material = integer(primitive, "material", -1);
                     if (material >= materialCount) throw new IOException("Primitive material index is out of range");
                     vertices += count;
                     triangles += indices.length / 3;
-                    primitives.add(new Primitive(positions, normals, uv, indices, joints, weights, joints1, weights1, material));
+                    primitives.add(new Primitive(positions, normals, uv, indices, joints, weights, joints1, weights1, morphTargets, material));
                 }
                 result.add(new Mesh(string(mesh, "name", "mesh_" + result.size()), List.copyOf(primitives)));
             }
             return result;
+        }
+
+        private List<MorphTarget> decodeMorphTargets(JsonObject primitive, int vertexCount,
+                                                          boolean hasNormals) throws IOException {
+            List<MorphTarget> targets = new ArrayList<>();
+            JsonArray source = array(primitive, "targets");
+            if (source.size() > 64) throw new IOException("Primitive morph target count exceeds safety limit");
+            for (JsonElement element : source) {
+                JsonObject target = element.getAsJsonObject();
+                float[] positions = target.has("POSITION") ? readFloats(index(target, "POSITION"), 3) : new float[0];
+                float[] normals = target.has("NORMAL") ? readFloats(index(target, "NORMAL"), 3) : new float[0];
+                if (positions.length != 0 && positions.length != vertexCount * 3)
+                    throw new IOException("Morph POSITION count differs from base mesh");
+                if (normals.length != 0 && normals.length != vertexCount * 3)
+                    throw new IOException("Morph NORMAL count differs from base mesh");
+                if (normals.length != 0 && !hasNormals)
+                    throw new IOException("Morph NORMAL requires base NORMAL attributes");
+                for (float value : positions) if (!Float.isFinite(value))
+                    throw new IOException("Morph POSITION contains a non-finite delta");
+                for (float value : normals) if (!Float.isFinite(value))
+                    throw new IOException("Morph NORMAL contains a non-finite delta");
+                targets.add(new MorphTarget(positions, normals));
+            }
+            return List.copyOf(targets);
         }
 
         private List<Node> decodeNodes() throws IOException {
