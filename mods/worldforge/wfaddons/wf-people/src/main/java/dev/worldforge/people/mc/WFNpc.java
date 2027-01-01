@@ -1087,9 +1087,8 @@ public class WFNpc extends PathfinderMob {
         if (isEffectiveAi() && !level().isClientSide) {
             double finMaturity = organMaturity("fins");
             if (isInWater() && finMaturity >= 0.20D) {
-                Vec3 velocity = getDeltaMovement();
                 double boost = 1.0D + 0.22D * finMaturity;
-                setDeltaMovement(velocity.x * boost, velocity.y, velocity.z * boost);
+                input = new Vec3(input.x * boost, input.y, input.z * boost);
             }
 
             double wingMaturity = organMaturity("wings");
@@ -1122,8 +1121,10 @@ public class WFNpc extends PathfinderMob {
         if (!hit || level().isClientSide || !(target instanceof LivingEntity living) || !living.isAlive()) return hit;
         double horn = organMaturity("horns");
         double tusk = organMaturity("tusks");
+        double extraArms = organMaturity("extra_arms");
         double bonus = (horn >= 0.25D ? 1.5D * horn : 0.0D)
-                + (tusk >= 0.25D ? 1.0D * tusk : 0.0D);
+                + (tusk >= 0.25D ? 1.0D * tusk : 0.0D)
+                + (extraArms >= 0.30D ? 0.75D * extraArms : 0.0D);
         if (bonus > 0.0D) living.hurt(damageSources().mobAttack(this), (float) bonus);
         return true;
     }
