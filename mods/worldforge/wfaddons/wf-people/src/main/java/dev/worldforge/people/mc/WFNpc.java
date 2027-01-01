@@ -55,6 +55,8 @@ public class WFNpc extends PathfinderMob {
     private static final EntityDataAccessor<String> VISUAL_PROFILE = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.STRING);
     private static final EntityDataAccessor<String> VISUAL_ANIMATION_MAPPING = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.STRING);
     private static final EntityDataAccessor<String> VISUAL_BIOLOGY = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.STRING);
+    private static final EntityDataAccessor<String> VISUAL_ORGANS = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.STRING);
+    private static final EntityDataAccessor<String> VISUAL_ORGAN_POTENTIAL = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.STRING);
     private static final EntityDataAccessor<Boolean> VISUAL_WORKING = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.BOOLEAN);
     /** Monotonic client-synchronized combat presentation events; not persisted across entity lifetime. */
     private static final EntityDataAccessor<Integer> ATTACK_SEQUENCE = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.INT);
@@ -134,6 +136,8 @@ public class WFNpc extends PathfinderMob {
         this.entityData.define(VISUAL_PROFILE, "");
         this.entityData.define(VISUAL_ANIMATION_MAPPING, "");
         this.entityData.define(VISUAL_BIOLOGY, "");
+        this.entityData.define(VISUAL_ORGANS, "");
+        this.entityData.define(VISUAL_ORGAN_POTENTIAL, "");
         this.entityData.define(VISUAL_WORKING, false);
         this.entityData.define(ATTACK_SEQUENCE, 0);
         this.entityData.define(CONFIRMED_HIT_SEQUENCE, 0);
@@ -175,6 +179,14 @@ public class WFNpc extends PathfinderMob {
     public String visualAnimationMapping() { return this.entityData.get(VISUAL_ANIMATION_MAPPING); }
     /** Compact client-synchronized biology tags used only for deterministic visual profile selection. */
     public String visualBiologyProfile() { return this.entityData.get(VISUAL_BIOLOGY); }
+    /** Canonical expressed optional organs, synchronized for the existing visual adapters. */
+    public String visualOrganProfile() { return this.entityData.get(VISUAL_ORGANS); }
+    /** Bounded genetic/developmental potential per organ, kept separate from expressed organs. */
+    public String visualOrganPotential() { return this.entityData.get(VISUAL_ORGAN_POTENTIAL); }
+    public boolean hasVisualOrgan(String organId) {
+        if (organId == null || organId.isBlank() || organId.length() > 32) return false;
+        return java.util.Arrays.asList(visualOrganProfile().split("\\|", -1)).contains(organId);
+    }
     /** Client-visible work intent used only to select the visual animation clip. */
     public boolean visualWorking() { return this.entityData.get(VISUAL_WORKING); }
     /** New value means a new authoritative attack animation event occurred on the server. */
@@ -260,6 +272,13 @@ public class WFNpc extends PathfinderMob {
                     StatApi.tag("n:" + c.id, "origin.primary_sense"),
                     StatApi.tag("n:" + c.id, "origin.habitat"));
             this.entityData.set(VISUAL_BIOLOGY, biology.length() <= 320 ? biology : "");
+            String organs = StatApi.tag("n:" + c.id, "origin.organs");
+            String organPotential = StatApi.tag("n:" + c.id, "origin.organ_potential");
+            // Keep synchronized payloads bounded; malformed/oversized tags fall back to no
+            // optional visual parts instead of overflowing entity metadata packets.
+            this.entityData.set(VISUAL_ORGANS, organs != null && organs.length() <= 256 ? organs : "");
+            this.entityData.set(VISUAL_ORGAN_POTENTIAL,
+                    organPotential != null && organPotential.length() <= 384 ? organPotential : "");
             this.entityData.set(PROFESSION, safeInspectorValue(CharacterDevelopment.characterClass(c), "unassigned"));
             this.entityData.set(RACE, safeInspectorValue(CharacterDevelopment.race(c), "unassigned"));
             this.entityData.set(HOUSE, safeInspectorValue(c.house, ""));
