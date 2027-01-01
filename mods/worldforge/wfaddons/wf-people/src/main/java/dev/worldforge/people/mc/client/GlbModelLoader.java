@@ -36,7 +36,12 @@ public final class GlbModelLoader {
 
     public record Material(float[] baseColor, float metallic, float roughness, int baseColorTexture) {}
     public record Primitive(float[] positions, float[] normals, float[] uv, int[] indices,
-                            int[] joints, float[] weights, int material) {}
+                            int[] joints, float[] weights, int[] joints1, float[] weights1, int material) {
+        public Primitive(float[] positions, float[] normals, float[] uv, int[] indices,
+                         int[] joints, float[] weights, int material) {
+            this(positions, normals, uv, indices, joints, weights, new int[0], new float[0], material);
+        }
+    }
     public record Mesh(String name, List<Primitive> primitives) {}
     public record Node(String name, int mesh, int skin, int[] children,
                        float[] translation, float[] rotation, float[] scale, float[] matrix) {}
@@ -234,12 +239,20 @@ public final class GlbModelLoader {
                     float[] uv = attributes.has("TEXCOORD_0") ? readFloats(index(attributes, "TEXCOORD_0"), 2) : new float[0];
                     int[] joints = attributes.has("JOINTS_0") ? readInts(index(attributes, "JOINTS_0"), 4) : new int[0];
                     float[] weights = attributes.has("WEIGHTS_0") ? readFloats(index(attributes, "WEIGHTS_0"), 4) : new float[0];
+                    int[] joints1 = attributes.has("JOINTS_1") ? readInts(index(attributes, "JOINTS_1"), 4) : new int[0];
+                    float[] weights1 = attributes.has("WEIGHTS_1") ? readFloats(index(attributes, "WEIGHTS_1"), 4) : new float[0];
                     if (normals.length != 0 && normals.length != count * 3) throw new IOException("NORMAL count differs from POSITION");
                     if (uv.length != 0 && uv.length != count * 2) throw new IOException("TEXCOORD_0 count differs from POSITION");
                     if (joints.length != 0 && joints.length != count * 4) throw new IOException("JOINTS_0 count differs from POSITION");
+                    if (joints1.length != 0 && joints1.length != count * 4) throw new IOException("JOINTS_1 count differs from POSITION");
                     if (weights.length != 0 && weights.length != count * 4) throw new IOException("WEIGHTS_0 count differs from POSITION");
+                    if (weights1.length != 0 && weights1.length != count * 4) throw new IOException("WEIGHTS_1 count differs from POSITION");
                     if ((joints.length == 0) != (weights.length == 0))
                         throw new IOException("JOINTS_0 and WEIGHTS_0 must be provided together");
+                    if ((joints1.length == 0) != (weights1.length == 0))
+                        throw new IOException("JOINTS_1 and WEIGHTS_1 must be provided together");
+                    if (joints1.length != 0 && joints.length == 0)
+                        throw new IOException("JOINTS_1 requires JOINTS_0");
                     if (weights.length != 0) {
                         for (int vertex = 0; vertex < count; vertex++) {
                             int base = vertex * 4;
@@ -250,10 +263,16 @@ public final class GlbModelLoader {
                                     throw new IOException("Skin weights must be finite and non-negative");
                                 sum += weight;
                             }
+                            if (weights1.length != 0) for (int influence = 0; influence < 4; influence++) {
+                                float weight = weights1[base + influence];
+                                if (!Float.isFinite(weight) || weight < 0.0F)
+                                    throw new IOException("Secondary skin weights must be finite and non-negative");
+                                sum += weight;
+                            }
                             if (!Float.isFinite(sum) || sum <= 1.0e-8F)
                                 throw new IOException("Skinned vertex has no positive joint influence");
-                            for (int influence = 0; influence < 4; influence++)
-                                weights[base + influence] /= sum;
+                            for (int influence = 0; influence < 4; influence++) weights[base + influence] /= sum;
+                            if (weights1.length != 0) for (int influence = 0; influence < 4; influence++) weights1[base + influence] /= sum;
                         }
                     }
                     int[] indices = primitive.has("indices")
@@ -264,7 +283,7 @@ public final class GlbModelLoader {
                     if (material >= materialCount) throw new IOException("Primitive material index is out of range");
                     vertices += count;
                     triangles += indices.length / 3;
-                    primitives.add(new Primitive(positions, normals, uv, indices, joints, weights, material));
+                    primitives.add(new Primitive(positions, normals, uv, indices, joints, weights, joints1, weights1, material));
                 }
                 result.add(new Mesh(string(mesh, "name", "mesh_" + result.size()), List.copyOf(primitives)));
             }
@@ -325,9 +344,11 @@ public final class GlbModelLoader {
                     Skin skin = skins.get(node.skin());
                     for (Primitive primitive : meshes.get(node.mesh()).primitives()) {
                         int[] joints = primitive.joints();
-                        for (int joint : joints)
-                            if (joint < 0 || joint >= skin.joints().length)
-                                throw new IOException("Vertex JOINTS_0 index exceeds the node skin joint count");
+                        int[] joints1 = primitive.joints1();
+                        for (int joint : joints) if (joint < 0 || joint >= skin.joints().length)
+                            throw new IOException("Vertex JOINTS_0 index exceeds the node skin joint count");
+                        for (int joint : joints1) if (joint < 0 || joint >= skin.joints().length)
+                            throw new IOException("Vertex JOINTS_1 index exceeds the node skin joint count");
                     }
                 }
                 for (float value : node.translation()) if (!Float.isFinite(value))
