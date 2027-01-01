@@ -670,9 +670,14 @@ public final class GlbPreviewRenderer {
         for (GlbModelLoader.Primitive primitive : mesh.primitives()) {
             int[] joints = primitive.joints(); float[] weights = primitive.weights();
             if (joints.length == 0 || weights.length == 0) {
+                GlbModelLoader.Primitive morphed = new GlbModelLoader.Primitive(
+                        applyMorph(primitive.positions(), primitive.morphTargets(), morphWeights, false),
+                        applyMorph(primitive.normals(), primitive.morphTargets(), morphWeights, true),
+                        primitive.uv(), primitive.indices(), primitive.joints(), primitive.weights(),
+                        primitive.joints1(), primitive.weights1(), primitive.material());
                 emitPrimitive(buffers.getBuffer(RenderType.entityCutoutNoCull(
                         textureFor(minecraft(), modelId, primitive.material()))),
-                        modelPose, modelNormal, primitive, model.materials()); continue;
+                        modelPose, modelNormal, morphed, model.materials()); continue;
             }
             float[] positions = applyMorph(primitive.positions(), primitive.morphTargets(), morphWeights, false);
             float[] normals = applyMorph(primitive.normals(), primitive.morphTargets(), morphWeights, true);
