@@ -45,7 +45,12 @@ public final class NpcModelCatalog extends SimplePreparableReloadListener<NpcMod
             String node,
             String family,
             java.util.Set<String> requires,
-            java.util.Set<String> excludes
+            java.util.Set<String> excludes,
+            ResourceLocation sourceModel,
+            String attachment,
+            float[] translation,
+            float[] rotation,
+            float[] scale
     ) {
         public String section() { return sectionForSlot(slot); }
         public BodyPart {
@@ -54,7 +59,29 @@ public final class NpcModelCatalog extends SimplePreparableReloadListener<NpcMod
             family = normalizeToken(family);
             requires = normalizeTokens(requires);
             excludes = normalizeTokens(excludes);
+            attachment = attachment == null || attachment.isBlank() ? "root" : normalizeToken(attachment);
+            translation = safeVector(translation, new float[]{0, 0, 0}, 100.0F);
+            rotation = safeVector(rotation, new float[]{0, 0, 0}, 360.0F);
+            scale = safeVector(scale, new float[]{1, 1, 1}, 8.0F);
         }
+        public BodyPart(String slot, String node, String family,
+                        java.util.Set<String> requires, java.util.Set<String> excludes) {
+            this(slot, node, family, requires, excludes, null, "root",
+                    new float[]{0, 0, 0}, new float[]{0, 0, 0}, new float[]{1, 1, 1});
+        }
+        @Override public float[] translation() { return translation.clone(); }
+        @Override public float[] rotation() { return rotation.clone(); }
+        @Override public float[] scale() { return scale.clone(); }
+    }
+
+    private static float[] safeVector(float[] value, float[] fallback, float limit) {
+        if (value == null || value.length != 3) return fallback.clone();
+        float[] result = value.clone();
+        for (int i = 0; i < 3; i++)
+            if (!Float.isFinite(result[i]) || Math.abs(result[i]) > limit) return fallback.clone();
+        if (fallback[0] == 1.0F && fallback[1] == 1.0F && fallback[2] == 1.0F)
+            for (float component : result) if (component <= 0.0F) return fallback.clone();
+        return result;
     }
 
     /** Maps manifest slot IDs into the six stable editor sections. */
@@ -325,10 +352,22 @@ public final class NpcModelCatalog extends SimplePreparableReloadListener<NpcMod
                     JsonObject part = partEntry.getValue().getAsJsonObject();
                     String node = string(part, "node", "");
                     String family = string(part, "family", slot);
-                    if (node.isBlank() || node.length() > 96) continue;
+                    String rawSource = string(part, "source_model", "");
+                    ResourceLocation sourceModel = rawSource.isBlank() ? null : resolve(manifestLocation, rawSource);
+                    if (node.length() > 96 || (node.isBlank() && sourceModel == null)) continue;
+                    if (sourceModel != null && (!sourceModel.getPath().toLowerCase(java.util.Locale.ROOT).endsWith(".glb")
+                            || manager.getResource(sourceModel).isEmpty())) {
+                        PeopleMod.LOGGER.warn("wf_people: body part {} in {} references missing GLB {}",
+                                slot, manifestLocation, sourceModel);
+                        continue;
+                    }
                     java.util.Set<String> requires = stringSet(part.getAsJsonArray("requires"));
                     java.util.Set<String> excludes = stringSet(part.getAsJsonArray("excludes"));
-                    bodyParts.putIfAbsent(slot, new BodyPart(slot, node, family, requires, excludes));
+                    bodyParts.putIfAbsent(slot, new BodyPart(slot, node, family, requires, excludes,
+                            sourceModel, string(part, "attachment", "root"),
+                            vector(part.getAsJsonArray("translation"), new float[]{0, 0, 0}),
+                            vector(part.getAsJsonArray("rotation"), new float[]{0, 0, 0}),
+                            vector(part.getAsJsonArray("scale"), new float[]{1, 1, 1})));
                 }
             }
 
@@ -339,6 +378,17 @@ public final class NpcModelCatalog extends SimplePreparableReloadListener<NpcMod
             PeopleMod.LOGGER.warn("wf_people: skipped NPC model manifest {}: {}",
                     manifestLocation, failure.getMessage());
         }
+    }
+
+    private static float[] vector(JsonArray values, float[] fallback) {
+        if (values == null || values.size() != 3) return fallback.clone();
+        float[] result = new float[3];
+        try {
+            for (int i = 0; i < 3; i++) result[i] = values.get(i).getAsFloat();
+        } catch (RuntimeException invalid) {
+            return fallback.clone();
+        }
+        return safeVector(result, fallback, fallback[0] == 1.0F ? 8.0F : 360.0F);
     }
 
     private static java.util.Set<String> stringSet(JsonArray values) {
