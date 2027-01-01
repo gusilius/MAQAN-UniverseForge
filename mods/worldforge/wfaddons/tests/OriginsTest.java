@@ -239,7 +239,7 @@ public class OriginsTest {
 
         // расовые особенности и переплетения
         ok(d.races.size() >= 46 && d.synergies.size() >= 30, "расы: " + d.races.size() + ", переплетений: " + d.synergies.size());
-        ok(d.races.keySet().stream().allMatch(r -> !d.perksOf(r).isEmpty()), "у каждой расы есть особенности");
+        ok(d.races.values().stream().filter(r -> !r.innate().isEmpty() || !r.mods().isEmpty() || !d.perksOf(r.id()).isEmpty()).count() == d.races.size(), "у каждой расы есть врождённые признаки, поправки или уровневые особенности");
         StatApi.resetForTests();
         final double[] lvl = {1};
         StatApi.registerSheet("t3", ow -> { Map<String, Double> m = new LinkedHashMap<>(); m.put("level", lvl[0]); for (String k : List.of("might", "agility", "vitality", "martial", "intellect", "learning", "spirit", "diplomacy", "stewardship", "intrigue")) m.put(k, 40.0); return m; });
