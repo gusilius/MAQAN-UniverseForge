@@ -543,8 +543,16 @@ public class WFNpc extends PathfinderMob {
         }catch(RuntimeException ignored){}
         return false;
     }
+    /** Switches an airborne biological flyer to its normal safe-landing phase. */
+    private void requestBiologicalLanding() {
+        if (!biologicalFlightActive) return;
+        biologicalFlightLanding = true;
+        biologicalLandingPos = null;
+    }
+
     public void commandStop(){
         if(level().isClientSide)return;
+        requestBiologicalLanding();
         hasCommandedMove=false;commandedBlock=null;commandedBlocks.clear();commandedBlockMode=0;
         clearCommandedBlockProgress();
         queuedMoveOrders.clear();
@@ -1444,6 +1452,7 @@ public class WFNpc extends PathfinderMob {
                         || !living.isAlive() || followed == this || followed.level() != sl) {
                     followPlayerId = "";
                     hasCommandedMove = false;
+                    requestBiologicalLanding();
                     getNavigation().stop();
                     notifyController("следование прекращено: выбранная цель недоступна в этом измерении");
                 } else if (distanceToSqr(living) > 16.0D) {
@@ -1451,9 +1460,15 @@ public class WFNpc extends PathfinderMob {
                     if (commandMove(living.getX(), living.getZ())) followPlayerId = followedId;
                 } else {
                     hasCommandedMove = false;
+                    requestBiologicalLanding();
                     getNavigation().stop();
                 }
-            } catch (IllegalArgumentException ignored) { followPlayerId = ""; }
+            } catch (IllegalArgumentException ignored) {
+                followPlayerId = "";
+                hasCommandedMove = false;
+                requestBiologicalLanding();
+                getNavigation().stop();
+            }
         }
         if (guardOrder && hasFormationHold) {
             // Combat is a short local detour around the assigned formation post, not a
