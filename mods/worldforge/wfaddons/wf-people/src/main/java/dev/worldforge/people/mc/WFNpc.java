@@ -1114,6 +1114,17 @@ public class WFNpc extends PathfinderMob {
         super.travel(input);
     }
 
+    /**
+     * A mature tail stabilizes the body against horizontal knockback. Vertical force is
+     * deliberately preserved so explosions, falls and launch effects keep their semantics.
+     */
+    @Override
+    public void knockback(double strength, double x, double z) {
+        double tail = organMaturity("tail");
+        double stability = biologicalOrganActive("tail", 0.25D) ? 0.18D * tail : 0.0D;
+        super.knockback(strength * (1.0D - stability), x, z);
+    }
+
     /** Horns and tusks add a small, maturity-scaled impact bonus to successful melee hits. */
     @Override
     public boolean doHurtTarget(net.minecraft.world.entity.Entity target) {
@@ -1204,7 +1215,7 @@ public class WFNpc extends PathfinderMob {
                         getY() + 4.0D, formationHoldZ + engagementRadius);
                 for (net.minecraft.world.entity.LivingEntity candidate : sl.getEntitiesOfClass(
                         net.minecraft.world.entity.LivingEntity.class, combatArea)) {
-                    if (candidate == this || !candidate.isAlive()
+                    if (candidate == this || !candidate.isAlive() || !hasLineOfSight(candidate)
                             || !(candidate instanceof net.minecraft.world.entity.monster.Enemy)) continue;
                     double dx = candidate.getX() - formationHoldX;
                     double dz = candidate.getZ() - formationHoldZ;
@@ -1224,7 +1235,7 @@ public class WFNpc extends PathfinderMob {
             double best = guardSenseRange * guardSenseRange;
             for (net.minecraft.world.entity.LivingEntity candidate : sl.getEntitiesOfClass(
                     net.minecraft.world.entity.LivingEntity.class, getBoundingBox().inflate(guardSenseRange))) {
-                if (candidate == this || !candidate.isAlive()
+                if (candidate == this || !candidate.isAlive() || !hasLineOfSight(candidate)
                         || !(candidate instanceof net.minecraft.world.entity.monster.Enemy)) continue;
                 double distance = distanceToSqr(candidate);
                 if (distance < best) { best = distance; nearest = candidate; }
@@ -1237,7 +1248,7 @@ public class WFNpc extends PathfinderMob {
             double best = attackSenseRange * attackSenseRange;
             for (net.minecraft.world.entity.LivingEntity candidate : sl.getEntitiesOfClass(
                     net.minecraft.world.entity.LivingEntity.class, getBoundingBox().inflate(attackSenseRange))) {
-                if (candidate == this || !candidate.isAlive()
+                if (candidate == this || !candidate.isAlive() || !hasLineOfSight(candidate)
                         || !(candidate instanceof net.minecraft.world.entity.monster.Enemy)) continue;
                 double distance = distanceToSqr(candidate);
                 if (distance < best) { best = distance; nearest = candidate; }
