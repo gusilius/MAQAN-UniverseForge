@@ -424,6 +424,12 @@ public final class GlbModelLoader {
             List<Animation> result = new ArrayList<>();
             for (JsonElement element : array(root, "animations")) {
                 JsonObject animation = element.getAsJsonObject();
+                java.util.Set<Integer> morphSamplerIndices = new java.util.HashSet<>();
+                for (JsonElement channelElement : array(animation, "channels")) {
+                    JsonObject channel = channelElement.getAsJsonObject();
+                    if ("weights".equals(string(object(channel, "target"), "path", "")))
+                        morphSamplerIndices.add(integer(channel, "sampler", -1));
+                }
                 List<AnimationSampler> samplers = new ArrayList<>();
                 for (JsonElement samplerElement : array(animation, "samplers")) {
                     JsonObject sampler = samplerElement.getAsJsonObject();
@@ -443,7 +449,8 @@ public final class GlbModelLoader {
                             && !"CUBICSPLINE".equals(interpolation))
                         throw new IOException("Unsupported animation interpolation: " + interpolation);
                     int factor = "CUBICSPLINE".equals(interpolation) ? 3 : 1;
-                    if ((long) times.length * components * factor != values.length)
+                    if (!morphSamplerIndices.contains(samplers.size())
+                            && (long) times.length * components * factor != values.length)
                         throw new IOException("Animation sampler input/output counts do not match");
                     for (float value : values) if (!Float.isFinite(value))
                         throw new IOException("Animation output contains a non-finite value");
