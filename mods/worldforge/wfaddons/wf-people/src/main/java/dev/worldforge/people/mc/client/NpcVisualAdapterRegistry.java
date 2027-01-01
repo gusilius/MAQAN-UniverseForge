@@ -60,7 +60,7 @@ public final class NpcVisualAdapterRegistry {
                                 NpcAnimationMapping.priority(animationState)));
                 return GlbPreviewRenderer.renderEntity(poseStack, buffer, visualId.toString(),
                         netHeadYaw, npc.getBbHeight(), packedLight, playback, animationSeconds,
-                        npc.visualOrganProfile());
+                        npc.visualOrganProfile(), npc.visualOrganPotential(), npc.inspectorAge());
             }
             @Override public boolean renderEntity(WFNpc npc, ResourceLocation visualId,
                                                   PoseStack poseStack, MultiBufferSource buffer,
@@ -68,7 +68,7 @@ public final class NpcVisualAdapterRegistry {
                                                   NpcAnimationMapping.Playback playback, float animationSeconds) {
                 return npc != null && GlbPreviewRenderer.renderEntity(poseStack, buffer, visualId.toString(),
                         netHeadYaw, npc.getBbHeight(), packedLight, playback, animationSeconds,
-                        npc.visualOrganProfile());
+                        npc.visualOrganProfile(), npc.visualOrganPotential(), npc.inspectorAge());
             }
         });
     }
