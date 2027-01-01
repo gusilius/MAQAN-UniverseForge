@@ -309,6 +309,16 @@ public final class NpcCreationScreen extends Screen {
                 .sorted(java.util.Comparator.comparing(NpcModelCatalog.BodyPart::section).thenComparing(NpcModelCatalog.BodyPart::slot)).toList();
         if (parts.isEmpty()) { message = "У этой GLB-модели нет body_parts в model.json."; return; }
         NpcModelCatalog.BodyPart part = parts.get(Math.floorMod(bodyPartCursor++, parts.size()));
+        if (part.sourceModel() != null) {
+            String componentId = NpcModelCatalog.findDecodedProfileByModel(part.sourceModel()).orElse(null);
+            if (componentId != null) {
+                java.util.List<String> rigIssues = GlbPreviewRenderer.skinRigDiagnostics(id, componentId);
+                if (!rigIssues.isEmpty()) {
+                    message = "Несовместимый скелет " + part.slot() + ": " + rigIssues.get(0);
+                    return;
+                }
+            }
+        }
         String nodeKey = part.node().toLowerCase(java.util.Locale.ROOT);
         boolean willHide = !hiddenBodyNodes.contains(nodeKey);
         java.util.Map<String, String> proposed = new java.util.LinkedHashMap<>();
