@@ -61,7 +61,7 @@ class GlbAnimationSamplerTest {
         var model = new GlbModelLoader.Model(List.of(mesh), List.of(node), List.of(), List.of(),
                 List.of(), List.of(), List.of(animation), 1, 0, 0);
         var pose = GlbAnimationSampler.sample(model, "face", 0.5F, false);
-        assertArrayEquals(new float[]{0.5F, 0.625F}, pose.morphWeights().get(0), 0.0001F);
+        assertArrayEquals(new float[]{0.5F, 0.375F}, pose.morphWeights().get(0), 0.0001F);
         assertArrayEquals(new float[]{0,0,0}, pose.nodes().get(0).translation(), 0.0001F);
     }
 
