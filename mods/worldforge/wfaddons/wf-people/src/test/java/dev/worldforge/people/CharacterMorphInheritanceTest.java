@@ -68,4 +68,30 @@ final class CharacterMorphInheritanceTest {
         assertNotNull(childA.props.get("visual.morph_genome"));
         assertNotNull(childB.props.get("visual.morph_genome"));
     }
+    @Test
+    void dominantAndRecessiveMorphsUseExplicitExpressionRules() {
+        assertEquals(0.8F, CharacterRegistry.expressMorphAlleles(0.8F, 0.2F, "dominant"), 0.0001F);
+        assertEquals(0.0F, CharacterRegistry.expressMorphAlleles(0.8F, 0.0F, "recessive"), 0.0001F);
+        assertEquals(0.5F, CharacterRegistry.expressMorphAlleles(0.8F, 0.2F, "recessive"), 0.0001F);
+        assertEquals(0.0F, CharacterRegistry.expressMorphAlleles(0.8F, -0.2F, "recessive"), 0.0001F);
+        assertEquals(0.3F, CharacterRegistry.expressMorphAlleles(0.8F, -0.2F, "polygenic"), 0.0001F);
+    }
+
+    @Test
+    void childPersistsInheritedMorphExpressionModePerLocus() {
+        CharacterRegistry registry = new CharacterRegistry();
+        Character father = registry.create("Father", "", "test", "m", 0);
+        Character mother = registry.create("Mother", "", "test", "f", 0);
+        father.props.put("visual.morph_genome", "0:0.8/0.8,1:0.8/0.8");
+        mother.props.put("visual.morph_genome", "0:0.2/0.2,1:0.0/0.0");
+        father.props.put("visual.morph_modes", "0:dominant,1:recessive");
+
+        Character child = registry.addChild(father, mother, "Child", "f", 20);
+
+        assertEquals("0:dominant,1:recessive", child.props.get("visual.morph_modes"));
+        String phenotype = (String) child.props.get("visual.morph_weights");
+        assertTrue(phenotype.contains("0:0.8"));
+        assertFalse(phenotype.contains("1:"));
+    }
+
 }
