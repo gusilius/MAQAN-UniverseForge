@@ -262,21 +262,25 @@ public class OriginsScreen extends Screen {
         }
         for (var e : stringObjectMap(r.get("innate")).entrySet()) { g.drawString(font, "• " + e.getKey() + ": " + e.getValue(), rx + 10, ty, WFUi.GOOD); ty += 11; }
         String id = str(r, "id");
-        boolean has = !str(m, "race").isEmpty();
-        boolean canCreate = !has && !selRace.isEmpty() && customRaceName != null;
+        String currentRace = str(m, "race");
+        String customName = str(m, "raceDisplayName");
+        boolean has = !currentRace.isEmpty();
+        boolean sameChosenBase = has && currentRace.equals(id) && customName.isEmpty();
+        boolean canCreate = !selRace.isEmpty() && (!has || sameChosenBase) && customRaceName != null;
         if (customRaceName != null) customRaceName.setVisible(tab == 1 && canCreate);
         if (!has) {
             button(g, rx + rw - 170, top + bh - 22, 150, "Выбрать расу", true, mx, my,
                     () -> cmd.accept("wforigin race " + id), "Выбрать готовый вид");
-            button(g, rx + rw - 170, top + bh - 43, 150, "Создать свой вид", canCreate && customRaceName != null
-                            && customRaceName.getValue().trim().length() >= 3,
-                    mx, my, () -> {
+        } else {
+            button(g, rx + rw - 170, top + bh - 22, 150, "Раса выбрана", false, mx, my, null,
+                    customName.isEmpty() ? "Базовый вид уже закреплён" : "Собственный вид уже создан");
+        }
+        if (canCreate) {
+            button(g, rx + rw - 170, top + bh - 43, 150, "Создать свой вид",
+                    customRaceName.getValue().trim().length() >= 3, mx, my, () -> {
                         String name = customRaceName.getValue().trim();
                         if (!name.isEmpty()) cmd.accept("wforigin custom " + id + " " + name);
                     }, "Создать персональное наследие на основе выбранного вида");
-        } else {
-            button(g, rx + rw - 170, top + bh - 22, 150, "Раса уже выбрана", false, mx, my, null,
-                    "Происхождение уже закреплено");
         }
     }
 
