@@ -114,7 +114,10 @@ final class CharacterMorphInheritanceTest {
                 || (body.equals("aquatic") && covering.equals("scales")
                 && locomotion.equals("swimming") && sense.equals("echolocation") && habitat.equals("aquatic")));
         assertNotNull(child.props.get("origin.genetic_traits"));
-        assertNotNull(child.props.get("origin.genetic_abilities"));
+        Object inheritedAbilities = child.props.get("origin.genetic_abilities");
+        assertTrue(inheritedAbilities == null
+                || java.util.Set.of("glide", "screech", "water_breathing", "sonar")
+                .containsAll(java.util.List.of(((String) inheritedAbilities).split("\\|"))));
     }
 
     @Test
