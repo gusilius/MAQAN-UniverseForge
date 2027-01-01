@@ -35,6 +35,8 @@ public final class Origins {
         public final List<String> geneticTraits = new ArrayList<>();
         public final List<String> geneticAbilities = new ArrayList<>();
         public String customRaceName = "";
+        /** Explicit, validated phenotype choices for player-authored lineages. */
+        public String bodyPlan = "", covering = "", locomotion = "", primarySense = "", habitat = "";
     }
 
     public static final int MAX_PROFESSIONS = 2, RETRAIN_DAYS = 30;
@@ -77,6 +79,8 @@ public final class Origins {
         out.geneticTraits.addAll(source.geneticTraits);
         out.geneticAbilities.addAll(source.geneticAbilities);
         out.customRaceName = source.customRaceName;
+        out.bodyPlan = source.bodyPlan; out.covering = source.covering; out.locomotion = source.locomotion;
+        out.primarySense = source.primarySense; out.habitat = source.habitat;
         return out;
     }
 
@@ -235,6 +239,42 @@ public final class Origins {
             created.geneticAbilities.addAll(safeAbilities);
             created.lineage.add(owner);
             builds.put(owner, created);
+            mutation.commit();
+        }
+        return true;
+    }
+
+    private static final Map<String, Set<String>> BIOLOGY_OPTIONS = Map.of(
+            "body", Set.of("humanoid", "quadruped", "serpentine", "avian", "aquatic", "insectoid"),
+            "cover", Set.of("skin", "fur", "scales", "feathers", "chitin", "stone", "smooth"),
+            "move", Set.of("bipedal", "quadrupedal", "flight", "swimming", "burrowing", "slithering"),
+            "sense", Set.of("sight", "darkvision", "echolocation", "scent", "vibration", "thermal"),
+            "habitat", Set.of("temperate", "cold", "arid", "aquatic", "subterranean", "aerial"));
+
+    /** Assigns a coherent, finite phenotype to an already-created personal lineage. */
+    public synchronized boolean setCustomBiology(String owner, String body, String cover,
+                                                  String move, String sense, String habitat) {
+        Build current = builds.get(owner);
+        if (current == null || current.customRaceName.isEmpty()) {
+            lastError = "Сначала создайте собственный вид."; return false;
+        }
+        String[] values = {body, cover, move, sense, habitat};
+        String[] keys = {"body", "cover", "move", "sense", "habitat"};
+        for (int i = 0; i < values.length; i++) {
+            if (values[i] == null || !BIOLOGY_OPTIONS.get(keys[i]).contains(values[i])) {
+                lastError = "Недопустимое значение биологического параметра: " + keys[i]; return false;
+            }
+        }
+        if (body.equals("avian") && !move.equals("flight")
+                || body.equals("aquatic") && !move.equals("swimming")
+                || body.equals("serpentine") && !move.equals("slithering")
+                || body.equals("insectoid") && cover.equals("skin")) {
+            lastError = "Несовместимое сочетание строения тела, покрова и передвижения."; return false;
+        }
+        try (var mutation = dev.worldforge.mod.api.WorldForgeApi.revisions().begin(
+                dev.worldforge.mod.api.DomainMutationRevisions.Domain.ORIGINS)) {
+            current.bodyPlan = body; current.covering = cover; current.locomotion = move;
+            current.primarySense = sense; current.habitat = habitat;
             mutation.commit();
         }
         return true;
@@ -602,6 +642,7 @@ public final class Origins {
         root.put("lineage", new ArrayList<Object>(b.lineage));
         root.put("geneticTraits", new ArrayList<Object>(b.geneticTraits));
         root.put("geneticAbilities", new ArrayList<Object>(b.geneticAbilities));
+        root.put("biology", biologyJson(b));
         List<Object> opts = new ArrayList<>();
         for (var e : options(owner).entrySet()) opts.add(new LinkedHashMap<String, Object>(Map.of("id", e.getKey().id(), "name", e.getKey().name(), "desc", e.getKey().desc(), "tier", e.getKey().tier(), "why", e.getValue() == null ? "" : e.getValue())));
         root.put("options", opts);
@@ -659,6 +700,13 @@ public final class Origins {
         return Json.write(root);
     }
 
+    private static Map<String, Object> biologyJson(Build b) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("body", b.bodyPlan); out.put("cover", b.covering); out.put("move", b.locomotion);
+        out.put("sense", b.primarySense); out.put("habitat", b.habitat);
+        return out;
+    }
+
     public synchronized String toJson() { return toJson(builds); }
 
     private static String toJson(Map<String, Build> source) {
@@ -672,6 +720,7 @@ public final class Origins {
             m.put("geneticTraits", new ArrayList<Object>(b.geneticTraits));
             m.put("geneticAbilities", new ArrayList<Object>(b.geneticAbilities));
             m.put("raceDisplayName", b.customRaceName);
+            m.put("biology", biologyJson(b));
             root.put(e.getKey(), m);
         }
         return Json.write(root);
@@ -687,6 +736,13 @@ public final class Origins {
                 throw new IllegalArgumentException("Некорректная " + label + ": " + owner);
             target.add(item);
         }
+    }
+
+    private static String biologyValue(Map<?, ?> map, String key, String fallback) {
+        Object value = map.get(key);
+        if (value == null) return fallback;
+        if (!(value instanceof String text)) throw new IllegalArgumentException("Некорректное поле биологии: " + key);
+        return text;
     }
 
     public synchronized void fromJson(String json) {
@@ -722,6 +778,24 @@ public final class Origins {
             if (displayName != null && !(displayName instanceof String))
                 throw new IllegalArgumentException("Некорректное имя наследия: " + owner);
             b.customRaceName = displayName == null ? "" : (String) displayName;
+            Object biology = data.get("biology");
+            if (biology != null) {
+                if (!(biology instanceof Map<?, ?> phenotype))
+                    throw new IllegalArgumentException("Повреждён биологический профиль: " + owner);
+                b.bodyPlan = biologyValue(phenotype, "body", ""); b.covering = biologyValue(phenotype, "cover", "");
+                b.locomotion = biologyValue(phenotype, "move", ""); b.primarySense = biologyValue(phenotype, "sense", "");
+                b.habitat = biologyValue(phenotype, "habitat", "");
+                boolean any = !b.bodyPlan.isEmpty() || !b.covering.isEmpty() || !b.locomotion.isEmpty()
+                        || !b.primarySense.isEmpty() || !b.habitat.isEmpty();
+                if (any && (b.bodyPlan.isEmpty() || b.covering.isEmpty() || b.locomotion.isEmpty()
+                        || b.primarySense.isEmpty() || b.habitat.isEmpty()
+                        || !BIOLOGY_OPTIONS.get("body").contains(b.bodyPlan)
+                        || !BIOLOGY_OPTIONS.get("cover").contains(b.covering)
+                        || !BIOLOGY_OPTIONS.get("move").contains(b.locomotion)
+                        || !BIOLOGY_OPTIONS.get("sense").contains(b.primarySense)
+                        || !BIOLOGY_OPTIONS.get("habitat").contains(b.habitat)))
+                    throw new IllegalArgumentException("Недопустимый биологический профиль: " + owner);
+            }
             // A datapack may temporarily remove an ID. Preserve it as dormant progression
             // instead of rejecting the entire world save; it can become active again on a later reload.
             Object retrain = data.get("retrain");
