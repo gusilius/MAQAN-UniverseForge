@@ -440,7 +440,7 @@ public class WFNpc extends PathfinderMob {
             return false;
         }
         hasCommandedMove = true;
-        getNavigation().stop();
+        if (!biologicalFlightActive) getNavigation().stop();
         return true;
     }
 
@@ -496,7 +496,10 @@ public class WFNpc extends PathfinderMob {
             if (destination != null) {
                 commandedMoveX = destination.getX() + 0.5D;
                 commandedMoveZ = destination.getZ() + 0.5D;
-                getNavigation().stop();
+                // A powered flyer needs the navigator's active path to calculate
+                // lift from its next node. Ground movement still resets the old path
+                // so ManualMoveGoal can rebuild it for the new waypoint.
+                if (!biologicalFlightActive) getNavigation().stop();
                 return true;
             }
         }
