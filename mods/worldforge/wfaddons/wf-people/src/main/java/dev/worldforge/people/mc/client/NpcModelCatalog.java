@@ -107,6 +107,55 @@ public final class NpcModelCatalog extends SimplePreparableReloadListener<NpcMod
     }
 
     /** Resolve a visual profile by a data-driven UI role, e.g. profession=farmer or unit=archer. */
+    /**
+     * Deterministically selects a tagged GLB profile for a biological phenotype.
+     * A body-plan match is mandatory; remaining matching traits refine the choice.
+     * Explicitly selected profiles always take precedence in the renderer.
+     */
+    public static Optional<String> findByBiology(String compactProfile) {
+        if (compactProfile == null || compactProfile.isBlank()) return Optional.empty();
+        String[] values = compactProfile.split("\\|", -1);
+        if (values.length != 5 || values[0].isBlank()) return Optional.empty();
+        String[] keys = {"body_plan", "covering", "locomotion", "primary_sense", "habitat"};
+        Map<String, String> expected = new LinkedHashMap<>();
+        for (int i = 0; i < keys.length; i++) {
+            String value = values[i].trim().toLowerCase(java.util.Locale.ROOT);
+            if (!value.isBlank()) expected.put(keys[i], value);
+        }
+        return definitions.values().stream()
+                .map(definition -> Map.entry(definition, biologyScore(definition.tags(), expected)))
+                .filter(entry -> entry.getValue() >= 1)
+                .sorted(java.util.Comparator.<Map.Entry<Definition, Integer>>comparingInt(Map.Entry::getValue)
+                        .reversed().thenComparing(entry -> entry.getKey().id().toString()))
+                .map(entry -> entry.getKey().id().toString())
+                .findFirst();
+    }
+
+    private static int biologyScore(Map<String, String> tags, Map<String, String> expected) {
+        int score = 0;
+        for (Map.Entry<String, String> trait : expected.entrySet()) {
+            String tagged = tags.getOrDefault("origin." + trait.getKey(),
+                    tags.getOrDefault(trait.getKey(), ""));
+            if (trait.getValue().equalsIgnoreCase(tagged)) score++;
+            else if (trait.getKey().equals("body_plan")) return 0;
+        }
+        return score;
+    }
+
+    /** Builds a safe semantic mapping from a selected model manifest when no manual mapping exists. */
+    public static String animationMapping(String id) {
+        Definition definition = find(id).orElse(null);
+        if (definition == null || definition.animations().isEmpty()) return "";
+        Map<String, String> supported = new LinkedHashMap<>();
+        for (String state : java.util.List.of("idle", "walk", "run", "work", "attack",
+                "attack_hit", "stun", "hurt", "death", "talk")) {
+            String clip = definition.animations().get(state);
+            if (clip != null && !clip.isBlank()) supported.put(state, clip);
+        }
+        try { return NpcAnimationMapping.serialize(supported); }
+        catch (IllegalArgumentException invalid) { return ""; }
+    }
+
     public static Optional<String> findByTag(String key, String value) {
         if (key == null || value == null || key.isBlank() || value.isBlank()) return Optional.empty();
         String expected = value.trim().toLowerCase(java.util.Locale.ROOT);

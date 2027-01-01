@@ -87,10 +87,14 @@ public final class ClientSetup {
             this.scale(npc, poseStack, partialTick);
             poseStack.translate(0.0D, -1.501F, 0.0D);
             String visualProfile = npc.visualProfileId();
+            if (visualProfile.isBlank())
+                visualProfile = NpcModelCatalog.findByBiology(npc.visualBiologyProfile()).orElse("");
             dev.worldforge.people.mc.client.NpcAnimationStateMachine machine =
                     ANIMATION_STATES.computeIfAbsent(npc,
                             ignored -> new dev.worldforge.people.mc.client.NpcAnimationStateMachine());
             String configuredMapping = npc.visualAnimationMapping();
+            if (configuredMapping.isBlank())
+                configuredMapping = NpcModelCatalog.animationMapping(visualProfile);
             int attackDuration = dev.worldforge.people.mc.client.NpcAnimationController.durationTicks(
                     visualProfile, "attack", configuredMapping);
             int hurtDuration = dev.worldforge.people.mc.client.NpcAnimationController.durationTicks(

@@ -54,6 +54,7 @@ public class WFNpc extends PathfinderMob {
     private static final EntityDataAccessor<String> CHARACTER = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.STRING);
     private static final EntityDataAccessor<String> VISUAL_PROFILE = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.STRING);
     private static final EntityDataAccessor<String> VISUAL_ANIMATION_MAPPING = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.STRING);
+    private static final EntityDataAccessor<String> VISUAL_BIOLOGY = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.STRING);
     private static final EntityDataAccessor<Boolean> VISUAL_WORKING = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.BOOLEAN);
     /** Monotonic client-synchronized combat presentation events; not persisted across entity lifetime. */
     private static final EntityDataAccessor<Integer> ATTACK_SEQUENCE = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.INT);
@@ -132,6 +133,7 @@ public class WFNpc extends PathfinderMob {
         this.entityData.define(CHARACTER, "");
         this.entityData.define(VISUAL_PROFILE, "");
         this.entityData.define(VISUAL_ANIMATION_MAPPING, "");
+        this.entityData.define(VISUAL_BIOLOGY, "");
         this.entityData.define(VISUAL_WORKING, false);
         this.entityData.define(ATTACK_SEQUENCE, 0);
         this.entityData.define(CONFIRMED_HIT_SEQUENCE, 0);
@@ -171,6 +173,8 @@ public class WFNpc extends PathfinderMob {
     /** Client-synchronized visual-only profile ID; never changes physical entity identity. */
     public String visualProfileId() { return this.entityData.get(VISUAL_PROFILE); }
     public String visualAnimationMapping() { return this.entityData.get(VISUAL_ANIMATION_MAPPING); }
+    /** Compact client-synchronized biology tags used only for deterministic visual profile selection. */
+    public String visualBiologyProfile() { return this.entityData.get(VISUAL_BIOLOGY); }
     /** Client-visible work intent used only to select the visual animation clip. */
     public boolean visualWorking() { return this.entityData.get(VISUAL_WORKING); }
     /** New value means a new authoritative attack animation event occurred on the server. */
@@ -249,6 +253,13 @@ public class WFNpc extends PathfinderMob {
             String mappingValue = mapping instanceof String value ? value.trim() : "";
             if (mappingValue.length() > 512) mappingValue = mappingValue.substring(0, 512);
             this.entityData.set(VISUAL_ANIMATION_MAPPING, mappingValue);
+            String biology = String.join("|",
+                    StatApi.tag("n:" + c.id, "origin.body_plan"),
+                    StatApi.tag("n:" + c.id, "origin.covering"),
+                    StatApi.tag("n:" + c.id, "origin.locomotion"),
+                    StatApi.tag("n:" + c.id, "origin.primary_sense"),
+                    StatApi.tag("n:" + c.id, "origin.habitat"));
+            this.entityData.set(VISUAL_BIOLOGY, biology.length() <= 320 ? biology : "");
             this.entityData.set(PROFESSION, safeInspectorValue(CharacterDevelopment.characterClass(c), "unassigned"));
             this.entityData.set(RACE, safeInspectorValue(CharacterDevelopment.race(c), "unassigned"));
             this.entityData.set(HOUSE, safeInspectorValue(c.house, ""));
