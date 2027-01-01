@@ -19,8 +19,17 @@ public final class GlbAnimationSampler {
         }
     }
 
-    public record Pose(Map<Integer, Transform> nodes, float timeSeconds, float durationSeconds) {
-        public Pose { nodes = Collections.unmodifiableMap(new LinkedHashMap<>(nodes)); }
+    public record Pose(Map<Integer, Transform> nodes, Map<Integer, float[]> morphWeights,
+                       float timeSeconds, float durationSeconds) {
+        public Pose {
+            nodes = Collections.unmodifiableMap(new LinkedHashMap<>(nodes));
+            Map<Integer, float[]> copied = new LinkedHashMap<>();
+            morphWeights.forEach((key, value) -> copied.put(key, value.clone()));
+            morphWeights = Collections.unmodifiableMap(copied);
+        }
+        public Pose(Map<Integer, Transform> nodes, float timeSeconds, float durationSeconds) {
+            this(nodes, Map.of(), timeSeconds, durationSeconds);
+        }
     }
 
     public static Pose sample(GlbModelLoader.Model model, String clipName, float seconds, boolean loop) {
@@ -31,24 +40,35 @@ public final class GlbAnimationSampler {
         float duration = duration(animation);
         float time = normalizeTime(seconds, duration, loop);
         Map<Integer, Transform> pose = new LinkedHashMap<>();
+        Map<Integer, float[]> morphWeights = new LinkedHashMap<>();
         for (int i = 0; i < model.nodes().size(); i++) {
             GlbModelLoader.Node node = model.nodes().get(i);
             pose.put(i, new Transform(node.translation(), node.rotation(), node.scale()));
+            if (node.mesh() >= 0 && node.mesh() < model.meshes().size()) {
+                float[] weights = node.weights().length == 0
+                        ? model.meshes().get(node.mesh()).weights() : node.weights();
+                if (weights.length > 0) morphWeights.put(i, weights.clone());
+            }
         }
         for (GlbModelLoader.AnimationChannel channel : animation.channels()) {
             if (channel.node() < 0 || channel.node() >= model.nodes().size()
                     || channel.sampler() < 0 || channel.sampler() >= animation.samplers().size()) continue;
             GlbModelLoader.AnimationSampler sampler = animation.samplers().get(channel.sampler());
+            if ("weights".equals(channel.path())) {
+                if (sampler.components() > 0) morphWeights.put(channel.node(),
+                        evaluate(sampler, time, false));
+                continue;
+            }
             float[] value = evaluate(sampler, time, "rotation".equals(channel.path()));
             Transform base = pose.get(channel.node());
             switch (channel.path()) {
                 case "translation" -> { if (value.length == 3) pose.put(channel.node(), new Transform(value, base.rotation(), base.scale())); }
                 case "scale" -> { if (value.length == 3) pose.put(channel.node(), new Transform(base.translation(), base.rotation(), value)); }
                 case "rotation" -> { if (value.length == 4) pose.put(channel.node(), new Transform(base.translation(), value, base.scale())); }
-                default -> { /* Morph weights are intentionally not treated as node TRS. */ }
+                default -> { /* Unknown channels are ignored defensively. */ }
             }
         }
-        return new Pose(pose, time, duration);
+        return new Pose(pose, morphWeights, time, duration);
     }
 
     public static float duration(GlbModelLoader.Animation animation) {
