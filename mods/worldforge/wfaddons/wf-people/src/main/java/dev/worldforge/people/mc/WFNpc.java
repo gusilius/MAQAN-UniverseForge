@@ -159,6 +159,45 @@ public class WFNpc extends PathfinderMob {
     public String characterId() { return charId; }
     /** Stable world-wide identity used by RTS, maps, UI and cross-module integrations. */
     public String globalCharacterId() { return this.entityData.get(CHARACTER); }
+    private static final String ORGAN_ENERGY_KEY = "wf_biology_organ_energy";
+    private static final double ORGAN_ENERGY_MAX = 100.0D;
+
+    private double organPotential(String organ) {
+        String encoded = visualOrganPotential();
+        if (encoded == null || encoded.isBlank()) return 0.0D;
+        for (String entry : encoded.split("\\|", -1)) {
+            int separator = entry.indexOf(':');
+            if (separator <= 0 || !entry.substring(0, separator).equals(organ)) continue;
+            try {
+                double value = Double.parseDouble(entry.substring(separator + 1));
+                return Double.isFinite(value) ? Math.max(0.0D, Math.min(1.0D, value)) : 0.0D;
+            } catch (NumberFormatException ignored) { return 0.0D; }
+        }
+        return 0.0D;
+    }
+
+    private double organMaturity(String organ) {
+        if (!hasVisualOrgan(organ)) return 0.0D;
+        double potential = organPotential(organ);
+        double age = Math.max(0.0D, Math.min(10_000.0D, inspectorAge()));
+        return Math.max(0.0D, Math.min(1.0D, age / 18.0D)) * potential;
+    }
+
+    private double organEnergy() {
+        CompoundTag data = getPersistentData();
+        if (!data.contains(ORGAN_ENERGY_KEY)) return ORGAN_ENERGY_MAX;
+        return Math.max(0.0D, Math.min(ORGAN_ENERGY_MAX, data.getDouble(ORGAN_ENERGY_KEY)));
+    }
+
+    private void setOrganEnergy(double energy) {
+        getPersistentData().putDouble(ORGAN_ENERGY_KEY,
+                Math.max(0.0D, Math.min(ORGAN_ENERGY_MAX, energy)));
+    }
+
+    private boolean biologicalOrganActive(String organ, double minimumMaturity) {
+        return organMaturity(organ) >= minimumMaturity;
+    }
+
     /** Resolve biological senses from the canonical Origins tag provider; no duplicate race state is cached on the entity. */
     private double biologicalDetectionRange(double baseRange) {
         String id = characterId();
@@ -172,6 +211,7 @@ public class WFNpc extends PathfinderMob {
             case "thermal" -> 1.15D;
             default -> 1.0D;
         };
+        if (biologicalOrganActive("antennae", 0.20D)) multiplier *= 1.0D + 0.15D * organMaturity("antennae");
         return Math.max(2.0D, Math.min(24.0D, baseRange * multiplier));
     }
     /** Client-synchronized visual-only profile ID; never changes physical entity identity. */
@@ -1037,6 +1077,56 @@ public class WFNpc extends PathfinderMob {
 
     @Override
     public boolean removeWhenFarAway(double distance) { return false; }
+
+    /**
+     * Biological locomotion uses the existing PathfinderMob travel pipeline. Wings provide
+     * a controlled glide (not creative flight); fins improve submerged movement.
+     */
+    @Override
+    public void travel(Vec3 input) {
+        if (isEffectiveAi() && !level().isClientSide) {
+            double finMaturity = organMaturity("fins");
+            if (isInWater() && finMaturity >= 0.20D) {
+                Vec3 velocity = getDeltaMovement();
+                double boost = 1.0D + 0.22D * finMaturity;
+                setDeltaMovement(velocity.x * boost, velocity.y, velocity.z * boost);
+            }
+
+            double wingMaturity = organMaturity("wings");
+            if (!onGround() && !isInWater() && !isFallFlying() && wingMaturity >= 0.25D
+                    && getDeltaMovement().y < -0.08D && organEnergy() > 0.0D) {
+                Vec3 velocity = getDeltaMovement();
+                double horizontal = 1.0D + 0.08D * wingMaturity;
+                double descentLimit = -0.12D - 0.10D * (1.0D - wingMaturity);
+                setDeltaMovement(velocity.x * horizontal,
+                        Math.max(velocity.y, descentLimit), velocity.z * horizontal);
+                fallDistance = Math.max(0.0F, fallDistance - 0.35F * (float) wingMaturity);
+                setOrganEnergy(organEnergy() - (0.10D + 0.12D * wingMaturity));
+            } else if (onGround() && tickCount % 10 == 0) {
+                setOrganEnergy(organEnergy() + 1.0D);
+            }
+
+            double tailMaturity = organMaturity("tail");
+            if (tailMaturity >= 0.25D && input.lengthSqr() > 1.0E-5D) {
+                input = new Vec3(input.x * (1.0D + 0.04D * tailMaturity),
+                        input.y, input.z * (1.0D + 0.04D * tailMaturity));
+            }
+        }
+        super.travel(input);
+    }
+
+    /** Horns and tusks add a small, maturity-scaled impact bonus to successful melee hits. */
+    @Override
+    public boolean doHurtTarget(net.minecraft.world.entity.Entity target) {
+        boolean hit = super.doHurtTarget(target);
+        if (!hit || level().isClientSide || !(target instanceof LivingEntity living) || !living.isAlive()) return hit;
+        double horn = organMaturity("horns");
+        double tusk = organMaturity("tusks");
+        double bonus = (horn >= 0.25D ? 1.5D * horn : 0.0D)
+                + (tusk >= 0.25D ? 1.0D * tusk : 0.0D);
+        if (bonus > 0.0D) living.hurt(damageSources().mobAttack(this), (float) bonus);
+        return true;
+    }
 
     /**
      * Keep vanilla/MAQAN attack authority, but let an installed Epic Fight humanoid
