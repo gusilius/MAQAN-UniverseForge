@@ -674,22 +674,27 @@ public final class GlbPreviewRenderer {
             }
             float[] positions = primitive.positions(), normals = primitive.normals(), uv = primitive.uv();
             int[] indices = primitive.indices();
+            int[] joints0 = primitive.joints(), joints1 = primitive.joints1();
+            float[] weights0 = primitive.weights(), weights1 = primitive.weights1();
             float[] deformed = new float[positions.length], deformedNormals = new float[normals.length];
             for (int vertex = 0; vertex < positions.length / 3; vertex++) {
                 org.joml.Vector3f p = new org.joml.Vector3f(), n = new org.joml.Vector3f();
                 float total = 0;
-                for (int influence = 0; influence < 4; influence++) {
-                    int at = vertex * 4 + influence, jointIndex = joints[at];
-                    float weight = weights[at];
+                for (int influence = 0; influence < 8; influence++) {
+                    boolean secondary = influence >= 4;
+                    int lane = influence & 3;
+                    int at = vertex * 4 + lane;
+                    int jointIndex = secondary ? (joints1.length > at ? joints1[at] : -1)
+                            : (joints0.length > at ? joints0[at] : -1);
+                    float weight = secondary ? (weights1.length > at ? weights1[at] : 0.0F)
+                            : (weights0.length > at ? weights0[at] : 0.0F);
                     if (weight <= 0 || jointIndex < 0 || jointIndex >= jointMatrices.length) continue;
                     Matrix4f jm = jointMatrices[jointIndex];
                     p.add(jm.transformPosition(positions[vertex*3], positions[vertex*3+1], positions[vertex*3+2],
                             new org.joml.Vector3f()).mul(weight));
-                    if (normals.length >= vertex*3+3) {
-                        n.add(jointNormalMatrices[jointIndex].transform(
-                                normals[vertex*3], normals[vertex*3+1], normals[vertex*3+2],
-                                new org.joml.Vector3f()).mul(weight));
-                    }
+                    if (normals.length >= vertex*3+3)
+                        n.add(jointNormalMatrices[jointIndex].transform(normals[vertex*3], normals[vertex*3+1],
+                                normals[vertex*3+2], new org.joml.Vector3f()).mul(weight));
                     total += weight;
                 }
                 if (total <= 1.0e-6F) {
