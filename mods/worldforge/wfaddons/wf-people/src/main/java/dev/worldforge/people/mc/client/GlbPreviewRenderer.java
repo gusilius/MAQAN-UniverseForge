@@ -207,6 +207,9 @@ public final class GlbPreviewRenderer {
             GlbModelLoader.Model baseModel, GlbAnimationSampler.Pose basePose,
             GlbModelLoader.Model component, String attachmentName) {
         if (basePose == null || baseModel.nodes().isEmpty() || component.nodes().isEmpty()) return null;
+        // Skinned components must describe the same joint set and parent topology.
+        // Otherwise their inverse-bind matrices would deform vertices against a different rig.
+        if (!compatibleSkinRig(baseModel, component, attachmentName)) return null;
         Map<String, Integer> baseIndices = new java.util.HashMap<>();
         Set<String> duplicateBaseNames = new HashSet<>();
         for (int i = 0; i < baseModel.nodes().size(); i++) {
@@ -239,6 +242,57 @@ public final class GlbPreviewRenderer {
         // A single coincidental name is not enough to treat two assets as sharing a rig.
         if (mapped.size() < 2) return null;
         return new GlbAnimationSampler.Pose(mapped, basePose.timeSeconds(), basePose.durationSeconds());
+    }
+
+    private static boolean compatibleSkinRig(GlbModelLoader.Model base,
+                                              GlbModelLoader.Model component,
+                                              String attachmentName) {
+        if (component.skins().isEmpty()) return true;
+        Map<String, Integer> baseByName = uniqueNodeNames(base);
+        Map<String, Integer> componentByName = uniqueNodeNames(component);
+        if (baseByName.isEmpty() || componentByName.isEmpty()) return false;
+        for (GlbModelLoader.Skin skin : component.skins()) {
+            if (skin.joints().length == 0) return false;
+            for (int jointIndex : skin.joints()) {
+                if (jointIndex < 0 || jointIndex >= component.nodes().size()) return false;
+                GlbModelLoader.Node joint = component.nodes().get(jointIndex);
+                if (joint.name() == null || joint.name().isBlank()) return false;
+                String key = joint.name().trim().toLowerCase(java.util.Locale.ROOT);
+                Integer baseJointIndex = baseByName.get(key);
+                if (baseJointIndex == null) return false;
+                String componentParent = uniqueParentName(component, jointIndex);
+                String baseParent = uniqueParentName(base, baseJointIndex);
+                boolean isAttachment = attachmentName != null && !attachmentName.equalsIgnoreCase("root")
+                        && key.equals(attachmentName.trim().toLowerCase(java.util.Locale.ROOT));
+                if (!isAttachment && !componentParent.equals(baseParent)) return false;
+            }
+        }
+        return true;
+    }
+
+    private static Map<String, Integer> uniqueNodeNames(GlbModelLoader.Model model) {
+        Map<String, Integer> result = new java.util.HashMap<>();
+        Set<String> duplicates = new HashSet<>();
+        for (int i = 0; i < model.nodes().size(); i++) {
+            String name = model.nodes().get(i).name();
+            if (name == null || name.isBlank()) continue;
+            String key = name.trim().toLowerCase(java.util.Locale.ROOT);
+            if (result.putIfAbsent(key, i) != null) duplicates.add(key);
+        }
+        duplicates.forEach(result::remove);
+        return result;
+    }
+
+    private static String uniqueParentName(GlbModelLoader.Model model, int childIndex) {
+        String parentName = "";
+        for (GlbModelLoader.Node candidate : model.nodes()) {
+            for (int child : candidate.children()) {
+                if (child != childIndex) continue;
+                if (!parentName.isEmpty()) return "#ambiguous";
+                parentName = candidate.name() == null ? "" : candidate.name().trim().toLowerCase(java.util.Locale.ROOT);
+            }
+        }
+        return parentName;
     }
 
     private static void renderModelNodes(PoseStack pose, MultiBufferSource buffers,
