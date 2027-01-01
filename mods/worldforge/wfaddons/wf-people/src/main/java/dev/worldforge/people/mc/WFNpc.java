@@ -1133,6 +1133,15 @@ public class WFNpc extends PathfinderMob {
                 || state.is(net.minecraft.world.level.block.Blocks.WITHER_ROSE);
     }
 
+    private net.minecraft.world.level.pathfinder.Path findBiologicalLandingPath(
+            ServerLevel serverLevel, BlockPos feet) {
+        if (!isSafeBiologicalLanding(serverLevel, feet)) return null;
+        // Use the existing PathfinderMob navigation graph. A clear destination box alone
+        // does not prove that the NPC can reach it around walls, ceilings or cliffs.
+        net.minecraft.world.level.pathfinder.Path path = getNavigation().createPath(feet, 0);
+        return path != null && path.canReach() ? path : null;
+    }
+
     private BlockPos findSafeBiologicalLanding(ServerLevel serverLevel, double centerX, double centerZ) {
         int baseX = net.minecraft.util.Mth.floor(centerX);
         int baseZ = net.minecraft.util.Mth.floor(centerZ);
@@ -1145,7 +1154,7 @@ public class WFNpc extends PathfinderMob {
                 BlockPos feet = serverLevel.getHeightmapPos(
                         net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
                         column);
-                if (isSafeBiologicalLanding(serverLevel, feet)) return feet.immutable();
+                if (findBiologicalLandingPath(serverLevel, feet) != null) return feet.immutable();
             }
         }
         return null;
@@ -1227,9 +1236,17 @@ public class WFNpc extends PathfinderMob {
                     lift = getY() > targetY + 0.35D ? -0.075D : -0.025D;
                     // Repath at a low cadence; rebuilding the same path every tick
                     // prevents the navigator from making stable progress.
-                    if (tickCount % 10 == 0 || getNavigation().isDone())
-                        getNavigation().moveTo(biologicalLandingPos.getX() + 0.5D,
-                                biologicalLandingPos.getY(), biologicalLandingPos.getZ() + 0.5D, 0.9D);
+                    if (tickCount % 10 == 0 || getNavigation().isDone()) {
+                        net.minecraft.world.level.pathfinder.Path landingPath =
+                                findBiologicalLandingPath(serverLevel, biologicalLandingPos);
+                        if (landingPath == null) {
+                            // The route can become blocked after target selection. Discard
+                            // it and search again instead of repeatedly pushing into a wall.
+                            biologicalLandingPos = null;
+                        } else {
+                            getNavigation().moveTo(landingPath, 0.9D);
+                        }
+                    }
                 } else {
                     // No collision-free landing column is currently available. Descend
                     // slowly and retry the local search periodically without force-loading.
