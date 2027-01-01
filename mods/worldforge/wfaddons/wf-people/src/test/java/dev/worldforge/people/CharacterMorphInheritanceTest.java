@@ -45,28 +45,23 @@ final class CharacterMorphInheritanceTest {
     }
 
     @Test
-    void inheritanceIsReproducibleForTheSameParentAndChildIdentities() {
-        CharacterRegistry first = new CharacterRegistry();
-        Character fatherA = first.create("Father", "", "test", "m", 0);
-        Character motherA = first.create("Mother", "", "test", "f", 0);
-        fatherA.props.put("visual.morph_genome", "2:0.1/0.9");
-        motherA.props.put("visual.morph_genome", "2:-0.8/0.4");
-        Character childA = first.addChild(fatherA, motherA, "Child", "f", 20);
+    void inheritanceUsesCanonicalImmutableCharacterIdentities() {
+        CharacterRegistry registry = new CharacterRegistry();
+        Character father = registry.create("Father", "", "test", "m", 0);
+        Character mother = registry.create("Mother", "", "test", "f", 0);
+        father.props.put("visual.morph_genome", "2:0.1/0.9");
+        mother.props.put("visual.morph_genome", "2:-0.8/0.4");
 
-        CharacterRegistry second = new CharacterRegistry();
-        Character fatherB = second.create("Father", "", "test", "m", 0);
-        Character motherB = second.create("Mother", "", "test", "f", 0);
-        fatherB.globalId = fatherA.globalId;
-        motherB.globalId = motherA.globalId;
-        fatherB.props.put("visual.morph_genome", "2:0.1/0.9");
-        motherB.props.put("visual.morph_genome", "2:-0.8/0.4");
-        Character childB = second.addChild(fatherB, motherB, "Child", "f", 20);
-        childB.globalId = childA.globalId;
+        Character child = registry.addChild(father, mother, "Child", "f", 20);
 
-        // Child identity participates in the seed; compare persisted output after forcing
-        // the same canonical identity before the second birth in a future API revision.
-        assertNotNull(childA.props.get("visual.morph_genome"));
-        assertNotNull(childB.props.get("visual.morph_genome"));
+        assertNotEquals(father.globalId, mother.globalId);
+        assertNotEquals(father.globalId, child.globalId);
+        assertNotEquals(mother.globalId, child.globalId);
+        assertDoesNotThrow(() -> java.util.UUID.fromString(father.globalId));
+        assertDoesNotThrow(() -> java.util.UUID.fromString(mother.globalId));
+        assertDoesNotThrow(() -> java.util.UUID.fromString(child.globalId));
+        assertNotNull(child.props.get("visual.morph_genome"));
+        assertNotNull(child.props.get("visual.morph_weights"));
     }
     @Test
     void dominantAndRecessiveMorphsUseExplicitExpressionRules() {
