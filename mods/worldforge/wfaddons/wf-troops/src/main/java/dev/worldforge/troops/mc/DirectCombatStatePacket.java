@@ -19,9 +19,12 @@ public record DirectCombatStatePacket(String unitId, float health, float maxHeal
     public DirectCombatStatePacket {
         unitId = unitId == null ? "" : unitId;
         health = finite(health); maxHealth = Math.max(1.0F, finite(maxHealth));
-        stamina = finite(stamina); maxStamina = Math.max(0.0D, finite(maxStamina));
-        mana = finite(mana); maxMana = Math.max(0.0D, finite(maxMana));
-        cooldowns = cooldowns == null ? List.of() : List.copyOf(cooldowns.subList(0, Math.min(4, cooldowns.size())));
+        maxStamina = Math.max(0.0D, finite(maxStamina));
+        stamina = Math.min(maxStamina, finite(stamina));
+        maxMana = Math.max(0.0D, finite(maxMana));
+        mana = Math.min(maxMana, finite(mana));
+        cooldowns = cooldowns == null ? List.of() : cooldowns.stream().limit(4)
+                .map(value -> Math.max(0, Math.min(12000, value == null ? 0 : value))).toList();
         abilities = safeList(abilities, 4, 96);
         effects = safeList(effects, 8, 96);
         weaponProfile = safe(weaponProfile, 96);
