@@ -204,6 +204,11 @@ public final class ExternalMobController {
             }
             return ActionResult.fail("Это существо не имеет совместимого дальнобойного исполнителя");
         }
+        if (packet.kind() == OrderPacket.DIRECT_FIRE_SELECT) {
+            return TaCZCompatibility.selectFireMode(mob)
+                    ? ActionResult.ok("Режим огня TaCZ переключён")
+                    : ActionResult.fail("TaCZ не смог переключить режим огня");
+        }
         if (packet.kind() == OrderPacket.DIRECT_RELOAD) {
             if (!TaCZCompatibility.isGun(mob))
                 return ActionResult.fail("В основной руке нет оружия TaCZ");
