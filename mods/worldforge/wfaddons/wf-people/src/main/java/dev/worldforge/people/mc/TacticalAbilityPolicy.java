@@ -106,7 +106,7 @@ final class TacticalAbilityPolicy {
     static int parryStunTicks(WeaponCombatProfile attackerWeapon) {
         if (attackerWeapon == null) return 10;
         int base = switch (attackerWeapon.family()) {
-            case DAGGER, BOW, CROSSBOW, UNARMED -> 8;
+            case DAGGER, BOW, CROSSBOW, FIREARM, UNARMED -> 8;
             case SWORD -> 12;
             case GREAT_WEAPON -> 18;
             case POLEARM, TRIDENT -> 14;
