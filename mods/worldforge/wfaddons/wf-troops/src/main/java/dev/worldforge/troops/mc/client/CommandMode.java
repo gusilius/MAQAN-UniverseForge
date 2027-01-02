@@ -91,8 +91,8 @@ public final class CommandMode {
     private static Marker directCamera;
     private static float directCameraYaw;
     private static float directCameraPitch = 32.0F;
-    private static float lastCameraMouseYaw;
-    private static float lastCameraMousePitch = 32.0F;
+    private static float lastPlayerMouseYaw;
+    private static float lastPlayerMousePitch;
     private static long lastDirectInputTick;
     private static final KeyMapping[] DIRECT_ABILITIES = {
             new KeyMapping("key.wf_troops.direct_ability_1", GLFW.GLFW_KEY_1, "key.categories.wf_troops"),
@@ -1484,9 +1484,9 @@ public final class CommandMode {
             directUnitId = id;
             directCamera = new Marker(EntityType.MARKER, mc.level);
             directCameraYaw = mc.player.getYRot();
-            lastCameraMouseYaw = directCameraYaw;
+            lastPlayerMouseYaw = mc.player.getYRot();
             directCameraPitch = 32.0F;
-            lastCameraMousePitch = directCameraPitch;
+            lastPlayerMousePitch = mc.player.getXRot();
             mc.options.setCameraType(CameraType.FIRST_PERSON);
             mc.setCameraEntity(directCamera);
             firstPersonCommand = true;
@@ -1546,15 +1546,15 @@ public final class CommandMode {
         mc.player.input.leftImpulse = 0.0F;
         mc.player.input.jumping = false;
         mc.player.setDeltaMovement(Vec3.ZERO);
-        if (directCamera != null) {
-            float cameraYaw = directCamera.getYRot();
-            float cameraPitch = directCamera.getXRot();
-            directCameraYaw += net.minecraft.util.Mth.wrapDegrees(cameraYaw - lastCameraMouseYaw);
-            directCameraPitch = net.minecraft.util.Mth.clamp(directCameraPitch
-                    + net.minecraft.util.Mth.wrapDegrees(cameraPitch - lastCameraMousePitch), -5.0F, 65.0F);
-            lastCameraMouseYaw = cameraYaw;
-            lastCameraMousePitch = cameraPitch;
-        }
+        // Minecraft routes mouse look through the local player even while the
+        // camera entity is detached. Read its deltas but do not rotate/move its body.
+        float mouseYaw = mc.player.getYRot();
+        float mousePitch = mc.player.getXRot();
+        directCameraYaw += net.minecraft.util.Mth.wrapDegrees(mouseYaw - lastPlayerMouseYaw);
+        directCameraPitch = net.minecraft.util.Mth.clamp(directCameraPitch
+                + net.minecraft.util.Mth.wrapDegrees(mousePitch - lastPlayerMousePitch), -5.0F, 65.0F);
+        lastPlayerMouseYaw = mouseYaw;
+        lastPlayerMousePitch = mousePitch;
         updateDirectCamera(mc, mob);
         for (int slot = 0; slot < DIRECT_ABILITIES.length; slot++) {
             while (DIRECT_ABILITIES[slot].consumeClick()) {
@@ -1579,7 +1579,7 @@ public final class CommandMode {
         double length = Math.hypot(x, z);
         if (length > 1.0D) { x /= length; z /= length; }
         sendDirect(new OrderPacket(OrderPacket.DIRECT_CONTROL, List.of(directUnitId.toString()),
-                OrderPacket.DIRECT_MOVE, x, directCameraYaw, z, "", false, 0));
+                OrderPacket.DIRECT_MOVE, x, net.minecraft.util.Mth.wrapDegrees(directCameraYaw), z, "", false, 0));
     }
 
     /** Leave the RTS camera and return control to the player's body without discarding the current selection. */
