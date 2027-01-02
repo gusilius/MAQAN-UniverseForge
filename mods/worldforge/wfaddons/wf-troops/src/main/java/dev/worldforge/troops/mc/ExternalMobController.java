@@ -265,6 +265,7 @@ public final class ExternalMobController {
             mob.setYRot(input.yaw());
             mob.setYHeadRot(input.yaw());
             mob.yBodyRot = input.yaw();
+            if (now % 5L == 0L) sendDirectCombatState(player, mob, now);
             if (mob instanceof TroopEntity troop && input.attackTarget() != null) {
                 Entity target = player.serverLevel().getEntity(input.attackTarget());
                 if (target instanceof LivingEntity living && living.isAlive() && mob.canAttack(living)
@@ -348,6 +349,54 @@ public final class ExternalMobController {
                 }
             }
         }
+    }
+
+    /** Publish the existing mob/Character resource projection to the direct-control HUD. */
+    private static void sendDirectCombatState(ServerPlayer player, Mob mob, long now) {
+        if (player == null || mob == null || !mob.isAlive()) return;
+        var data = mob.getPersistentData();
+        double manaMax = data.contains("wf_people_mana_max") ? data.getDouble("wf_people_mana_max") : 0.0D;
+        double mana = data.contains("wf_people_mana") ? data.getDouble("wf_people_mana") : 0.0D;
+        double staminaMax = data.contains("wf_people_stamina_max") ? data.getDouble("wf_people_stamina_max") : 100.0D;
+        double stamina = data.contains("wf_people_stamina") ? data.getDouble("wf_people_stamina")
+                : data.contains("wf_troops_direct_stamina") ? data.getFloat("wf_troops_direct_stamina") : staminaMax;
+        staminaMax = Math.max(1.0D, staminaMax);
+        stamina = Math.max(0.0D, Math.min(staminaMax, stamina));
+        manaMax = Math.max(0.0D, manaMax);
+        mana = Math.max(0.0D, Math.min(manaMax, mana));
+        List<Integer> cooldowns = new java.util.ArrayList<>(4);
+        List<String> abilities = new java.util.ArrayList<>(4);
+        String assigned = data.getString("wf_people_external_abilities");
+        if (assigned.isBlank()) assigned = data.getString("wf_people_character_abilities");
+        String[] ids = assigned.isBlank() ? new String[0] : assigned.split("[,;|]");
+        for (int slot = 0; slot < 4; slot++) {
+            long ready = data.getLong("wf_people_direct_ability_" + slot + "_ready");
+            cooldowns.add((int) Math.max(0L, Math.min(12000L, ready - now)));
+            String id = slot < ids.length ? ids[slot].trim() : "";
+            abilities.add(id.isBlank() ? "—" : id);
+        }
+        List<String> effects = new java.util.ArrayList<>(8);
+        for (var effect : mob.getActiveEffects()) {
+            effects.add(effect.getEffect().getDescriptionId() + " " + (effect.getAmplifier() + 1));
+            if (effects.size() >= 8) break;
+        }
+        String itemId = net.minecraftforge.registries.ForgeRegistries.ITEMS.getKey(mob.getMainHandItem().getItem()) == null
+                ? "" : net.minecraftforge.registries.ForgeRegistries.ITEMS.getKey(mob.getMainHandItem().getItem()).getPath();
+        String weapon;
+        if (itemId.contains("bow") || itemId.contains("crossbow") || itemId.contains("gun")
+                || itemId.contains("musket") || itemId.contains("rifle") || itemId.contains("pistol")) weapon = "Дальний бой";
+        else if (itemId.contains("staff") || itemId.contains("wand") || itemId.contains("tome")) weapon = "Маг";
+        else if (mob instanceof net.minecraft.world.entity.monster.RangedAttackMob) weapon = "Стрелок";
+        else if (mob.getVehicle() != null) weapon = "Верхом";
+        else if (mob.getOffhandItem().canPerformAction(net.minecraftforge.common.ToolActions.SHIELD_BLOCK)) weapon = "Щит и оружие";
+        else weapon = "Ближний бой";
+        String control = mob.getVehicle() != null ? "Кавалерия"
+                : weapon.equals("Маг") ? "Маг"
+                : weapon.equals("Дальний бой") || weapon.equals("Стрелок") ? "Стрелок"
+                : "Пехота";
+        TroopsMod.NET.send(net.minecraftforge.network.PacketDistributor.PLAYER.with(() -> player),
+                new DirectCombatStatePacket(mob.getUUID().toString(), mob.getHealth(), mob.getMaxHealth(),
+                        stamina, staminaMax, mana, manaMax, cooldowns, abilities, effects, weapon, control));
     }
 
     static void clearDirectControl(ServerPlayer player) {
