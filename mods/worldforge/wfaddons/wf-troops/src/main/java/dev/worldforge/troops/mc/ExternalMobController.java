@@ -189,6 +189,58 @@ public final class ExternalMobController {
             target.knockback(0.75D, mob.getX() - target.getX(), mob.getZ() - target.getZ());
             return ActionResult.ok("Тяжёлая атака выполнена");
         }
+        if (packet.kind() == OrderPacket.DIRECT_FIRE_POINT) {
+            if (!TaCZCompatibility.isGun(mob))
+                return ActionResult.fail("Для точечного прицеливания требуется огнестрел TaCZ");
+            net.minecraft.world.phys.Vec3 point = new net.minecraft.world.phys.Vec3(
+                    packet.x(), packet.y(), packet.z());
+            net.minecraft.world.phys.Vec3 origin = TaCZCompatibility.muzzlePosition(mob);
+            net.minecraft.world.phys.Vec3 delta = point.subtract(origin);
+            double distance = delta.length();
+            if (!Double.isFinite(distance) || distance < 0.5D || distance > 96.0D)
+                return ActionResult.fail("Точка прицеливания вне допустимой дальности");
+            long now = player.serverLevel().getGameTime();
+            if (now < mob.getPersistentData().getLong("wf_troops_direct_attack_ready"))
+                return ActionResult.fail("Оружие ещё восстанавливается");
+
+            // Server independently traces the same shot corridor. A nearer block
+            // becomes the impact point; a living entity becomes a validated target.
+            net.minecraft.world.phys.Vec3 direction = delta.normalize();
+            net.minecraft.world.phys.Vec3 end = origin.add(direction.scale(distance));
+            net.minecraft.world.phys.HitResult obstruction = player.serverLevel().clip(
+                    new net.minecraft.world.level.ClipContext(origin, end,
+                            net.minecraft.world.level.ClipContext.Block.COLLIDER,
+                            net.minecraft.world.level.ClipContext.Fluid.NONE, mob));
+            net.minecraft.world.phys.Vec3 impact = obstruction.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK
+                    ? obstruction.getLocation() : end;
+            net.minecraft.world.phys.AABB corridor = new net.minecraft.world.phys.AABB(origin, impact).inflate(0.65D);
+            LivingEntity selected = player.serverLevel().getEntitiesOfClass(LivingEntity.class, corridor,
+                    candidate -> candidate != mob && candidate.isAlive() && candidate.isPickable()
+                            && mob.canAttack(candidate) && !mob.isAlliedTo(candidate))
+                    .stream().filter(candidate -> candidate.getBoundingBox().inflate(0.15D)
+                            .clip(origin, impact).isPresent())
+                    .min(java.util.Comparator.comparingDouble(candidate -> candidate.distanceToSqr(origin)))
+                    .orElse(null);
+            if (selected != null) {
+                if (!mob.hasLineOfSight(selected))
+                    return ActionResult.fail("Цель закрыта препятствием");
+                double dx = selected.getX() - mob.getX(), dz = selected.getZ() - mob.getZ();
+                float yaw = (float) (Math.atan2(dz, dx) * (180.0D / Math.PI)) - 90.0F;
+                mob.setYRot(yaw); mob.setYHeadRot(yaw); mob.yBodyRot = yaw;
+                TaCZCompatibility.ShootResult result = TaCZCompatibility.shootAt(mob, selected);
+                if (result != TaCZCompatibility.ShootResult.SUCCESS)
+                    return ActionResult.fail("TaCZ не выполнил выстрел по цели");
+            } else {
+                double dx = impact.x - mob.getX(), dz = impact.z - mob.getZ();
+                float yaw = (float) (Math.atan2(dz, dx) * (180.0D / Math.PI)) - 90.0F;
+                mob.setYRot(yaw); mob.setYHeadRot(yaw); mob.yBodyRot = yaw;
+                TaCZCompatibility.ShootResult result = TaCZCompatibility.shootAtPoint(mob, impact);
+                if (result != TaCZCompatibility.ShootResult.SUCCESS)
+                    return ActionResult.fail("TaCZ не выполнил выстрел в точку");
+            }
+            mob.getPersistentData().putLong("wf_troops_direct_attack_ready", now + 4L);
+            return ActionResult.ok(selected == null ? "Выстрел в точку выполнен" : "Цель под прицелом подтверждена сервером");
+        }
         if (packet.kind() == OrderPacket.DIRECT_RANGED) {
             Entity targetRaw;
             try { targetRaw = player.serverLevel().getEntity(UUID.fromString(packet.target())); }
