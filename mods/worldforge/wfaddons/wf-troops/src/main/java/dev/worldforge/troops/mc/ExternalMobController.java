@@ -204,6 +204,13 @@ public final class ExternalMobController {
             }
             return ActionResult.fail("Это существо не имеет совместимого дальнобойного исполнителя");
         }
+        if (packet.kind() == OrderPacket.DIRECT_RELOAD) {
+            if (!TaCZCompatibility.isGun(mob))
+                return ActionResult.fail("В основной руке нет оружия TaCZ");
+            return TaCZCompatibility.reload(mob)
+                    ? ActionResult.ok("Команда перезарядки TaCZ передана")
+                    : ActionResult.fail("TaCZ не начал перезарядку: проверьте тип оружия и боеприпасы");
+        }
         if (packet.kind() == OrderPacket.DIRECT_INTERACT) {
             String[] parts = packet.target().split(",", -1);
             try {
@@ -334,7 +341,9 @@ public final class ExternalMobController {
                 double manaRegen = dataValue(mob, "wf_people_mana_regen", 1.0D);
                 mob.getPersistentData().putDouble("wf_people_mana", Math.min(manaMax, mana + manaRegen / 20.0D));
             }
-            boolean wantsBlock = (flags & OrderPacket.DIRECT_BLOCK) != 0
+            boolean wantsAim = (flags & OrderPacket.DIRECT_BLOCK) != 0 && TaCZCompatibility.isGun(mob);
+            TaCZCompatibility.aim(mob, wantsAim);
+            boolean wantsBlock = (flags & OrderPacket.DIRECT_BLOCK) != 0 && !wantsAim
                     && mob.getOffhandItem().canPerformAction(net.minecraftforge.common.ToolActions.SHIELD_BLOCK);
             boolean wasBlocking = mob.getPersistentData().getBoolean("wf_troops_direct_blocking");
             mob.getPersistentData().putBoolean("wf_troops_direct_blocking", wantsBlock);
