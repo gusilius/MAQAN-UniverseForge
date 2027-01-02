@@ -3414,12 +3414,17 @@ public class TroopsMod {
     }
     @SubscribeEvent
     public void playerBodyLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
-        if(event.getEntity() instanceof ServerPlayer player)PlayerBodyOrders.logout(player);
+        if(event.getEntity() instanceof ServerPlayer player) {
+            ExternalMobController.clearDirectControl(player);
+            PlayerBodyOrders.logout(player);
+        }
     }
     @SubscribeEvent
     public void playerBodyDeath(LivingDeathEvent event) {
-        if(event.getEntity() instanceof ServerPlayer player)
+        if(event.getEntity() instanceof ServerPlayer player) {
+            ExternalMobController.clearDirectControl(player);
             PlayerBodyOrders.cancelForLifecycle(player,"Приказ тела отменён: игрок погиб");
+        }
     }
     @SubscribeEvent
     public void playerBodyDimensionChanged(PlayerEvent.PlayerChangedDimensionEvent event) {
