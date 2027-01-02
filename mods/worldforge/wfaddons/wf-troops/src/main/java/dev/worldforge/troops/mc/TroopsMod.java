@@ -3445,6 +3445,35 @@ public class TroopsMod {
     }
 
     /** Authored sound events are resolved through Forge's registry, so optional sound-provider mods remain optional. */
+    /** Server-side shield response for a directly controlled unit. */
+    @SubscribeEvent
+    public void directControlShieldBlock(net.minecraftforge.event.entity.living.LivingHurtEvent event) {
+        if (event.getEntity().level().isClientSide || !(event.getEntity() instanceof Mob mob)
+                || !mob.getPersistentData().getBoolean("wf_troops_direct_control")
+                || !mob.getPersistentData().getBoolean("wf_troops_direct_blocking")
+                || !mob.getOffhandItem().canPerformAction(net.minecraftforge.common.ToolActions.SHIELD_BLOCK)) return;
+        net.minecraft.world.entity.Entity attacker = event.getSource().getEntity();
+        if (attacker == null || attacker == mob || !attacker.isAlive()) return;
+        net.minecraft.world.phys.Vec3 toward = attacker.position().subtract(mob.position()).normalize();
+        if (mob.getViewVector(1.0F).dot(toward) < 0.15D) return;
+        long now = mob.level().getGameTime();
+        long ready = mob.getPersistentData().getLong("wf_troops_direct_stamina_ready");
+        if (now < ready) return;
+        double damage = event.getAmount();
+        if (damage <= 0.0F) return;
+        event.setAmount((float) (damage * 0.15D));
+        mob.getPersistentData().putLong("wf_troops_direct_stamina_ready", now + 18L);
+        if (now <= mob.getPersistentData().getLong("wf_troops_direct_parry_until")) {
+            mob.getPersistentData().putBoolean("wf_troops_direct_counter_ready", true);
+            mob.getPersistentData().putLong("wf_troops_direct_counter_until", now + 30L);
+            if (attacker instanceof LivingEntity living) {
+                living.setDeltaMovement(living.getDeltaMovement().add(
+                        mob.getLookAngle().x * 0.35D, 0.12D, mob.getLookAngle().z * 0.35D));
+                living.hurtMarked = true;
+            }
+        }
+    }
+
     @SubscribeEvent
     public void externalMobHurt(net.minecraftforge.event.entity.living.LivingHurtEvent event) {
         if (event.getEntity().level().isClientSide || !(event.getEntity() instanceof Mob mob)) return;
