@@ -92,6 +92,9 @@ public final class ExternalMobController {
             return ActionResult.fail("Юнит слишком далеко для передачи управления");
         if (packet.kind() == OrderPacket.DIRECT_MOVE) {
             DirectInput previous = DIRECT_INPUTS.get(player.getUUID());
+            long inputTick = player.serverLevel().getGameTime();
+            if (previous != null && previous.unitId().equals(unitId)
+                    && inputTick - previous.lastTick() < 1L) return ActionResult.ok("Ввод уже принят");
             if (previous != null && !previous.unitId().equals(unitId)) {
                 Entity old = player.serverLevel().getEntity(previous.unitId());
                 if (old instanceof Mob oldMob) {
@@ -114,6 +117,11 @@ public final class ExternalMobController {
                 return ActionResult.fail("Цель атаки недоступна");
             mob.setTarget(target);
             mob.getLookControl().setLookAt(target, 30.0F, 30.0F);
+            if (mob instanceof TroopEntity troop) {
+                troop.forced = target.getUUID();
+                troop.engage = TroopEntity.Engage.FULL;
+                troop.hasDest = false;
+            }
             return ActionResult.ok("Цель атаки назначена");
         }
         if (packet.kind() == OrderPacket.DIRECT_ABILITY) {
@@ -173,10 +181,20 @@ public final class ExternalMobController {
                 continue;
             }
             double dx = input.x() / length, dz = input.z() / length;
-            double speed = Math.max(0.2D, mob.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED));
-            if (mob.getNavigation() != null) {
-                double tx = mob.getX() + dx * 2.5D, tz = mob.getZ() + dz * 2.5D;
-                mob.getNavigation().moveTo(tx, mob.getY(), tz, Math.max(0.8D, speed * 2.2D));
+            if (mob instanceof TroopEntity troop) {
+                troop.hasDest = true;
+                troop.destX = troop.getX() + dx * 3.0D;
+                troop.destZ = troop.getZ() + dz * 3.0D;
+                troop.destYaw = input.yaw();
+                troop.forced = null;
+                troop.engage = TroopEntity.Engage.NONE;
+                troop.hasEngageAnchor = false;
+            } else {
+                double speed = Math.max(0.2D, mob.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED));
+                if (mob.getNavigation() != null) {
+                    double tx = mob.getX() + dx * 3.0D, tz = mob.getZ() + dz * 3.0D;
+                    mob.getNavigation().moveTo(tx, mob.getY(), tz, Math.max(0.8D, speed * 2.2D));
+                }
             }
         }
     }
@@ -1065,6 +1083,13 @@ public final class ExternalMobController {
     static void restore(Mob mob) {
         if (mob == null || mob.level().isClientSide || !mob.isAlive()) return;
         var data = mob.getPersistentData().getCompound(ROOT);
+        // Direct-control leases are transient: after unload/reload the canonical
+        // strategic order resumes, while the player's selection remains client-side.
+        if (data.getBoolean(DIRECT_CONTROL)) {
+            data.remove(DIRECT_CONTROL);
+            data.remove(DIRECT_CONTROL + "_owner");
+            mob.getPersistentData().put(ROOT, data);
+        }
         String squadId = data.getString(SQUAD);
         String owner = data.getString(OWNER);
         Squads.Squad squad = TroopsMod.SQUADS.get(squadId);
