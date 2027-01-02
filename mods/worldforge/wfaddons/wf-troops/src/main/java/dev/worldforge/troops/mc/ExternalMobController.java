@@ -142,7 +142,12 @@ public final class ExternalMobController {
         }
         if (packet.kind() == OrderPacket.DIRECT_HEAVY) {
             long now = player.serverLevel().getGameTime();
-            if (now < mob.getPersistentData().getLong("wf_troops_direct_stamina_ready"))
+            float stamina = mob.getPersistentData().contains("wf_troops_direct_stamina")
+                    ? mob.getPersistentData().getFloat("wf_troops_direct_stamina") : 100.0F;
+            boolean counter = mob.getPersistentData().getBoolean("wf_troops_direct_counter_ready")
+                    && now <= mob.getPersistentData().getLong("wf_troops_direct_counter_until");
+            if (stamina < (counter ? 15.0F : 35.0F)
+                    || (!counter && now < mob.getPersistentData().getLong("wf_troops_direct_stamina_ready")))
                 return ActionResult.fail("Недостаточно выносливости для тяжёлой атаки");
             if (mob.getMainHandItem().isEmpty()) return ActionResult.fail("Для тяжёлой атаки нужно оружие");
             Entity targetRaw;
@@ -152,9 +157,12 @@ public final class ExternalMobController {
                     || !mob.canAttack(target) || mob.isAlliedTo(target)
                     || mob.distanceToSqr(target) > 25.0D || !mob.hasLineOfSight(target))
                 return ActionResult.fail("Цель тяжёлой атаки недоступна");
+            mob.getPersistentData().putFloat("wf_troops_direct_stamina", stamina - (counter ? 15.0F : 35.0F));
+            mob.getPersistentData().putBoolean("wf_troops_direct_counter_ready", false);
             mob.getPersistentData().putLong("wf_troops_direct_stamina_ready", now + 100L);
             mob.getPersistentData().putLong("wf_troops_direct_heavy_until", now + 8L);
-            float damage = (float) (mob.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE) * 1.65D);
+            float damage = (float) (mob.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE)
+                    * (counter ? 2.0D : 1.65D));
             target.hurt(player.serverLevel().damageSources().mobAttack(mob), damage);
             target.knockback(0.75D, mob.getX() - target.getX(), mob.getZ() - target.getZ());
             return ActionResult.ok("Тяжёлая атака выполнена");
@@ -169,8 +177,10 @@ public final class ExternalMobController {
                     || !mob.canAttack(target) || mob.isAlliedTo(target)
                     || mob.distanceToSqr(target) > 48.0D * 48.0D || !mob.hasLineOfSight(target))
                 return ActionResult.fail("Цель дальнего выстрела недоступна");
-            ItemStack ammo = mob.getProjectile(mob.getItemInHand(InteractionHand.MAIN_HAND));
-            if (ammo.isEmpty()) return ActionResult.fail("Нет подходящих боеприпасов");
+            if (mob.getMainHandItem().isEmpty())
+                return ActionResult.fail("Для дальнего выстрела требуется оружие в основной руке");
+            // The entity's native RangedAttackMob implementation owns projectile
+            // creation and ammunition consumption (including modded projectile types).
             ranged.performRangedAttack(target, 1.0F);
             return ActionResult.ok("Дальний выстрел выполнен");
         }
@@ -269,6 +279,13 @@ public final class ExternalMobController {
             }
             int flags = input.flags();
             long nowTick = player.serverLevel().getGameTime();
+            float stamina = mob.getPersistentData().contains("wf_troops_direct_stamina")
+                    ? mob.getPersistentData().getFloat("wf_troops_direct_stamina") : 100.0F;
+            if ((flags & OrderPacket.DIRECT_SPRINT) != 0 && Math.hypot(input.x(), input.z()) > 0.05D)
+                stamina = Math.max(0.0F, stamina - 0.45F);
+            else if ((flags & OrderPacket.DIRECT_BLOCK) == 0)
+                stamina = Math.min(100.0F, stamina + 0.3F);
+            mob.getPersistentData().putFloat("wf_troops_direct_stamina", stamina);
             if ((flags & OrderPacket.DIRECT_BLOCK) != 0 && mob.getOffhandItem().canPerformAction(net.minecraftforge.common.ToolActions.SHIELD_BLOCK)) {
                 mob.getPersistentData().putBoolean("wf_troops_direct_blocking", true);
                 mob.getPersistentData().putLong("wf_troops_direct_parry_until", nowTick + 5L);
@@ -297,12 +314,14 @@ public final class ExternalMobController {
             if ((flags & OrderPacket.DIRECT_CROUCH) != 0) speedFactor *= 0.45D;
             if ((flags & OrderPacket.DIRECT_DODGE) != 0) {
                 long ready = mob.getPersistentData().getLong("wf_troops_direct_dodge_ready");
-                if (nowTick >= ready && mob.getPersistentData().getLong("wf_troops_direct_stamina_ready") <= nowTick) {
+                float stamina = mob.getPersistentData().contains("wf_troops_direct_stamina")
+                    ? mob.getPersistentData().getFloat("wf_troops_direct_stamina") : 100.0F;
+                if (nowTick >= ready && stamina >= 25.0F) {
                     double dodgeX = dx * 1.15D, dodgeZ = dz * 1.15D;
                     mob.setDeltaMovement(dodgeX, Math.max(0.08D, mob.getDeltaMovement().y), dodgeZ);
                     mob.hurtMarked = true;
                     mob.getPersistentData().putLong("wf_troops_direct_dodge_ready", nowTick + 24L);
-                    mob.getPersistentData().putLong("wf_troops_direct_stamina_ready", nowTick + 55L);
+                    mob.getPersistentData().putFloat("wf_troops_direct_stamina", stamina - 25.0F);
                 }
                 speedFactor = 1.0D;
             }
