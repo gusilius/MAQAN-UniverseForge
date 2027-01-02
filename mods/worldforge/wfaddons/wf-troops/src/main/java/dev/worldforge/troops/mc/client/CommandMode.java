@@ -102,6 +102,12 @@ public final class CommandMode {
     };
     static final KeyMapping DIRECT_DODGE = new KeyMapping(
             "key.wf_troops.direct_dodge", GLFW.GLFW_KEY_LEFT_CONTROL, "key.categories.wf_troops");
+    static final KeyMapping DIRECT_HEAVY = new KeyMapping(
+            "key.wf_troops.direct_heavy", GLFW.GLFW_KEY_H, "key.categories.wf_troops");
+    static final KeyMapping DIRECT_PARRY = new KeyMapping(
+            "key.wf_troops.direct_parry", GLFW.GLFW_KEY_R, "key.categories.wf_troops");
+    static final KeyMapping DIRECT_RANGED = new KeyMapping(
+            "key.wf_troops.direct_ranged", GLFW.GLFW_KEY_G, "key.categories.wf_troops");
     private static boolean playerBodyParticipating = true;
     private static boolean playerBodyOrderIssued;
     private static boolean manualTakeoverLatched;
@@ -612,6 +618,9 @@ public final class CommandMode {
         e.register(CONTROL_SUBJECT);
         for (KeyMapping ability : DIRECT_ABILITIES) e.register(ability);
         e.register(DIRECT_DODGE);
+        e.register(DIRECT_HEAVY);
+        e.register(DIRECT_PARRY);
+        e.register(DIRECT_RANGED);
         e.register(MODE_CYCLE);
         e.register(PLAYER_BODY_TOGGLE);
         e.register(RADIAL_COMMAND);
@@ -829,7 +838,9 @@ public final class CommandMode {
                 if (directHit instanceof BlockHitResult blockHit) {
                     BlockPos pos = blockHit.getBlockPos();
                     if (!mc.level.getBlockState(pos).isAir()) {
-                        mc.player.displayClientMessage(Component.literal("Взаимодействие с блоками выбранного юнита пока доступно через его предметы и способности"), true);
+                        sendDirect(new OrderPacket(OrderPacket.DIRECT_CONTROL, List.of(directUnitId.toString()),
+                                OrderPacket.DIRECT_INTERACT, 0, 0, 0,
+                                pos.getX() + "," + pos.getY() + "," + pos.getZ(), false, 0));
                     }
                 }
             }
@@ -1559,6 +1570,19 @@ public final class CommandMode {
         lastPlayerMouseYaw = mouseYaw;
         lastPlayerMousePitch = mousePitch;
         updateDirectCamera(mc, mob);
+        while (DIRECT_HEAVY.consumeClick()) {
+            if (mc.hitResult instanceof EntityHitResult hit && hit.getEntity() instanceof LivingEntity target)
+                sendDirect(new OrderPacket(OrderPacket.DIRECT_CONTROL, List.of(directUnitId.toString()),
+                        OrderPacket.DIRECT_HEAVY, 0, 0, 0, target.getUUID().toString(), false, 0));
+        }
+        while (DIRECT_PARRY.consumeClick())
+            sendDirect(new OrderPacket(OrderPacket.DIRECT_CONTROL, List.of(directUnitId.toString()),
+                    OrderPacket.DIRECT_PARRY, 0, 0, 0, "", false, 0));
+        while (DIRECT_RANGED.consumeClick()) {
+            if (mc.hitResult instanceof EntityHitResult hit && hit.getEntity() instanceof LivingEntity target)
+                sendDirect(new OrderPacket(OrderPacket.DIRECT_CONTROL, List.of(directUnitId.toString()),
+                        OrderPacket.DIRECT_RANGED, 0, 0, 0, target.getUUID().toString(), false, 0));
+        }
         for (int slot = 0; slot < DIRECT_ABILITIES.length; slot++) {
             while (DIRECT_ABILITIES[slot].consumeClick()) {
                 HitResult hit = mc.hitResult;
@@ -1586,6 +1610,8 @@ public final class CommandMode {
         if (mc.options.keyShift.isDown()) flags |= OrderPacket.DIRECT_CROUCH;
         if (mc.options.keyJump.consumeClick()) flags |= OrderPacket.DIRECT_JUMP;
         if (DIRECT_DODGE.isDown()) flags |= OrderPacket.DIRECT_DODGE;
+        if (GLFW.glfwGetMouseButton(mc.getWindow().getWindow(), GLFW.GLFW_MOUSE_BUTTON_RIGHT) == GLFW.GLFW_PRESS)
+            flags |= OrderPacket.DIRECT_BLOCK;
         sendDirect(new OrderPacket(OrderPacket.DIRECT_CONTROL, List.of(directUnitId.toString()),
                 OrderPacket.DIRECT_MOVE, x, net.minecraft.util.Mth.wrapDegrees(directCameraYaw), z, "", false, flags));
     }
