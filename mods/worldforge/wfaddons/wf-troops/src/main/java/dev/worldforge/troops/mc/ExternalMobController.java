@@ -58,7 +58,7 @@ public final class ExternalMobController {
     private static final Map<UUID, AutonomousCombatGoal> AUTONOMOUS_GOALS = new ConcurrentHashMap<>();
     private static int activeCommandMovementGoals;
     private static int activeCommandTargetGoals;
-    private record DirectInput(UUID unitId, double x, double z, float yaw, long lastTick) {}
+    private record DirectInput(UUID unitId, double x, double z, float yaw, long lastTick, UUID attackTarget) {}
     private static final Map<UUID, DirectInput> DIRECT_INPUTS = new ConcurrentHashMap<>();
     private static final String DIRECT_CONTROL = "wf_troops_direct_control";
 
@@ -105,7 +105,7 @@ public final class ExternalMobController {
             mob.getPersistentData().putUUID(DIRECT_CONTROL + "_owner", player.getUUID());
             mob.getPersistentData().putBoolean(DIRECT_CONTROL, true);
             DIRECT_INPUTS.put(player.getUUID(), new DirectInput(unitId, packet.x(), packet.z(),
-                    (float) packet.y(), player.serverLevel().getGameTime()));
+                    (float) packet.y(), player.serverLevel().getGameTime(), null));
             return ActionResult.ok("Прямое управление юнитом активно");
         }
         if (packet.kind() == OrderPacket.DIRECT_ATTACK) {
@@ -117,6 +117,10 @@ public final class ExternalMobController {
                 return ActionResult.fail("Цель атаки недоступна");
             mob.setTarget(target);
             mob.getLookControl().setLookAt(target, 30.0F, 30.0F);
+            DirectInput current = DIRECT_INPUTS.get(player.getUUID());
+            if (current != null && current.unitId().equals(unitId))
+                DIRECT_INPUTS.put(player.getUUID(), new DirectInput(unitId, current.x(), current.z(),
+                        current.yaw(), player.serverLevel().getGameTime(), target.getUUID()));
             if (mob instanceof TroopEntity troop) {
                 troop.forced = target.getUUID();
                 troop.engage = TroopEntity.Engage.FULL;
@@ -174,6 +178,21 @@ public final class ExternalMobController {
             mob.setYRot(input.yaw());
             mob.setYHeadRot(input.yaw());
             mob.yBodyRot = input.yaw();
+            if (mob instanceof TroopEntity troop && input.attackTarget() != null) {
+                Entity target = player.serverLevel().getEntity(input.attackTarget());
+                if (target instanceof LivingEntity living && living.isAlive() && mob.canAttack(living)
+                        && !mob.isAlliedTo(living)) {
+                    troop.forced = living.getUUID();
+                    troop.hasDest = false;
+                    troop.engage = TroopEntity.Engage.FULL;
+                    troop.hasEngageAnchor = false;
+                    mob.setTarget(living);
+                } else {
+                    troop.forced = null;
+                    troop.engage = TroopEntity.Engage.NONE;
+                }
+                continue;
+            }
             double length = Math.hypot(input.x(), input.z());
             if (length < 0.05D) {
                 if (mob.getNavigation() != null) mob.getNavigation().stop();
@@ -2099,7 +2118,7 @@ public final class ExternalMobController {
 
         @Override public boolean canUse() {
             refreshGoalFlags();
-            return isControlled(mob) && !mob.getPersistentData().getBoolean(DIRECT_CONTROL) && order != null;
+            return isControlled(mob) && (mob.getPersistentData().getBoolean(DIRECT_CONTROL) || order != null);
         }
 
         @Override public boolean canContinueToUse() {
@@ -2223,6 +2242,7 @@ public final class ExternalMobController {
             String profile = mob.getPersistentData().getCompound(ROOT).getString(PROFILE);
             if (profile.isBlank()) profile = "balanced";
             if (active == null) {
+                if (mob.getPersistentData().getBoolean(DIRECT_CONTROL)) return;
                 stopCommandNavigation();
                 return;
             }
