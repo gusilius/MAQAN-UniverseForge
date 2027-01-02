@@ -325,7 +325,7 @@ public class OriginsTest {
         for (long candidate = 0; candidate < 5_000_000; candidate++)
             if (new Random(candidate).nextInt(Origins.ARCANE_HERITAGE_ONE_IN) == 0) { arcaneSeed = candidate; break; }
         boolean arcane = arcaneSeed >= 0 && genetics.weaveHeritage("n:gen-child", "saurian", arcaneSeed);
-        ok(arcane && genetics.build("n:gen-child").geneticTraits.stream().anyMatch(x -> x.equals("arcane:saurian")),
+        ok(arcane && genetics.build("n:gen-child").geneticTraits.stream().anyMatch(trait -> trait.equals("arcane:saurian")),
                 "магическое переплетение наследия с шансом 1 к 1000");
         long ordinarySeed = 1;
         while (new Random(ordinarySeed).nextInt(Origins.MIXED_HERITAGE_ONE_IN) == 0) ordinarySeed++;
