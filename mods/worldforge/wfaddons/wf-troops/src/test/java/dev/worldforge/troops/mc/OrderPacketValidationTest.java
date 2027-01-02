@@ -99,6 +99,29 @@ class OrderPacketValidationTest {
     }
 
     @Test
+    void directFirePointAcceptsBoundedFiniteWorldCoordinates() {
+        String unit = UUID.randomUUID().toString();
+        assertTrue(new OrderPacket(OrderPacket.DIRECT_CONTROL, List.of(unit),
+                OrderPacket.DIRECT_FIRE_POINT, 120.5D, 68.0D, -42.25D, "", false, 0).valid());
+    }
+
+    @Test
+    void directFirePointRejectsInvalidCoordinatesTargetsAndFlags() {
+        String unit = UUID.randomUUID().toString();
+        assertFalse(new OrderPacket(OrderPacket.DIRECT_CONTROL, List.of(unit),
+                OrderPacket.DIRECT_FIRE_POINT, Double.NaN, 68.0D, -42.25D, "", false, 0).valid());
+        assertFalse(new OrderPacket(OrderPacket.DIRECT_CONTROL, List.of(unit),
+                OrderPacket.DIRECT_FIRE_POINT, 30_000_001D, 68.0D, -42.25D, "", false, 0).valid());
+        assertFalse(new OrderPacket(OrderPacket.DIRECT_CONTROL, List.of(unit),
+                OrderPacket.DIRECT_FIRE_POINT, 120.5D, 4097.0D, -42.25D, "", false, 0).valid());
+        assertFalse(new OrderPacket(OrderPacket.DIRECT_CONTROL, List.of(unit),
+                OrderPacket.DIRECT_FIRE_POINT, 120.5D, 68.0D, -42.25D,
+                UUID.randomUUID().toString(), false, 0).valid());
+        assertFalse(new OrderPacket(OrderPacket.DIRECT_CONTROL, List.of(unit),
+                OrderPacket.DIRECT_FIRE_POINT, 120.5D, 68.0D, -42.25D, "", false, 1).valid());
+    }
+
+    @Test
     void directMovementAcceptsOnlyKnownModifierFlags() {
         String id = UUID.randomUUID().toString();
         for (int flags : List.of(0, OrderPacket.DIRECT_SPRINT, OrderPacket.DIRECT_JUMP,
