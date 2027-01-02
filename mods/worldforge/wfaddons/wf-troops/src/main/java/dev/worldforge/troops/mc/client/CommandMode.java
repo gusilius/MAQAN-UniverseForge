@@ -100,6 +100,8 @@ public final class CommandMode {
             new KeyMapping("key.wf_troops.direct_ability_3", GLFW.GLFW_KEY_3, "key.categories.wf_troops"),
             new KeyMapping("key.wf_troops.direct_ability_4", GLFW.GLFW_KEY_4, "key.categories.wf_troops")
     };
+    static final KeyMapping DIRECT_DODGE = new KeyMapping(
+            "key.wf_troops.direct_dodge", GLFW.GLFW_KEY_LEFT_CONTROL, "key.categories.wf_troops");
     private static boolean playerBodyParticipating = true;
     private static boolean playerBodyOrderIssued;
     private static boolean manualTakeoverLatched;
@@ -609,6 +611,7 @@ public final class CommandMode {
         e.register(TOGGLE);
         e.register(CONTROL_SUBJECT);
         for (KeyMapping ability : DIRECT_ABILITIES) e.register(ability);
+        e.register(DIRECT_DODGE);
         e.register(MODE_CYCLE);
         e.register(PLAYER_BODY_TOGGLE);
         e.register(RADIAL_COMMAND);
@@ -1578,8 +1581,13 @@ public final class CommandMode {
         double z = Math.cos(radians) * forward - Math.sin(radians) * strafe;
         double length = Math.hypot(x, z);
         if (length > 1.0D) { x /= length; z /= length; }
+        int flags = 0;
+        if (mc.options.keySprint.isDown()) flags |= OrderPacket.DIRECT_SPRINT;
+        if (mc.options.keyShift.isDown()) flags |= OrderPacket.DIRECT_CROUCH;
+        if (mc.options.keyJump.consumeClick()) flags |= OrderPacket.DIRECT_JUMP;
+        if (DIRECT_DODGE.isDown()) flags |= OrderPacket.DIRECT_DODGE;
         sendDirect(new OrderPacket(OrderPacket.DIRECT_CONTROL, List.of(directUnitId.toString()),
-                OrderPacket.DIRECT_MOVE, x, net.minecraft.util.Mth.wrapDegrees(directCameraYaw), z, "", false, 0));
+                OrderPacket.DIRECT_MOVE, x, net.minecraft.util.Mth.wrapDegrees(directCameraYaw), z, "", false, flags));
     }
 
     /** Leave the RTS camera and return control to the player's body without discarding the current selection. */
