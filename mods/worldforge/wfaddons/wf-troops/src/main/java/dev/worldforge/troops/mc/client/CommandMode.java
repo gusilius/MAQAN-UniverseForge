@@ -1592,16 +1592,10 @@ public final class CommandMode {
                 || active || !firstPersonCommand || !directFirearmActive()) return;
         int cx = mc.getWindow().getGuiScaledWidth() / 2;
         int cy = mc.getWindow().getGuiScaledHeight() / 2;
-        int startY = Math.min(mc.getWindow().getGuiScaledHeight() - 24, cy + 66);
-        int dy = startY - cy;
-        // Fine segmented guide line, intentionally subtle so it doesn't cover targets.
-        for (int y = cy + 8; y < startY; y += 7) {
-            int alpha = y < cy + 35 ? 0x665FE7FF : 0x443FC5E8;
-            g.fill(cx, y, cx + 1, Math.min(y + 4, startY), alpha);
-        }
         boolean target = mc.hitResult instanceof EntityHitResult hit
                 && hit.getEntity() instanceof LivingEntity living
-                && !living.getUUID().equals(directUnitId);
+                && !living.getUUID().equals(directUnitId)
+                && (directPointAimMode || living.isAlive());
         int color = target ? 0xFFFF6655 : 0xFFE7F4FF;
         // Four-part reticle with a central point; no full-screen darkening.
         g.fill(cx - 1, cy - 9, cx + 2, cy - 3, color);
@@ -1612,6 +1606,8 @@ public final class CommandMode {
         if (target) {
             g.drawString(mc.font, "ЦЕЛЬ", cx + 13, cy - 4, 0xFFFF8A78, false);
         }
+        g.drawString(mc.font, directPointAimMode ? "ТОЧКА" : "ЦЕЛЬ",
+                cx + 13, cy + 8, 0xFFB9D5F0, false);
     }
 
     private static void renderDirectCombatHud(net.minecraft.client.gui.GuiGraphics graphics, Minecraft mc) {
@@ -1985,6 +1981,34 @@ public final class CommandMode {
                     && cameraRightBasis.lengthSqr() > 0.99D && cameraUpBasis.lengthSqr() > 0.99D
                     && cameraForwardBasis.lengthSqr() > 0.99D;
             renderConstructionGhost(e);
+            renderDirectFirearmWorldGuide(e);
+        }
+
+        /** Draws the actual world-space shot guide from the controlled unit to the camera ray impact. */
+        private void renderDirectFirearmWorldGuide(RenderLevelStageEvent event) {
+            Minecraft mc = Minecraft.getInstance();
+            if (directUnitId == null || !firstPersonCommand || active || !directFirearmActive()
+                    || mc.level == null || !renderedCameraValid || mc.hitResult == null
+                    || mc.hitResult.getType() == HitResult.Type.MISS) return;
+            net.minecraft.world.entity.Entity raw = entityByUuid(mc, directUnitId.toString());
+            if (!(raw instanceof Mob controlled) || !controlled.isAlive()) return;
+            Vec3 from = controlled.getEyePosition(event.getPartialTick());
+            Vec3 to = mc.hitResult.getLocation();
+            if (from.distanceToSqr(to) < 0.01D) return;
+            PoseStack pose = event.getPoseStack();
+            Vec3 camera = event.getCamera().getPosition();
+            pose.pushPose();
+            pose.translate(-camera.x, -camera.y, -camera.z);
+            VertexConsumer lines = mc.renderBuffers().bufferSource().getBuffer(RenderType.lines());
+            boolean entityTarget = mc.hitResult instanceof EntityHitResult entityHit
+                    && entityHit.getEntity() instanceof LivingEntity living
+                    && living.isAlive() && !living.getUUID().equals(directUnitId);
+            ghostLine(lines, pose.last().pose(), entityTarget ? 1.0F : 0.25F,
+                    entityTarget ? 0.28F : 0.85F, entityTarget ? 0.22F : 1.0F,
+                    210, (float) from.x, (float) from.y, (float) from.z,
+                    (float) to.x, (float) to.y, (float) to.z);
+            pose.popPose();
+            mc.renderBuffers().bufferSource().endBatch(RenderType.lines());
         }
 
         /** Render the selected schematic as translucent world-space block volumes, not a 2D map overlay. */
