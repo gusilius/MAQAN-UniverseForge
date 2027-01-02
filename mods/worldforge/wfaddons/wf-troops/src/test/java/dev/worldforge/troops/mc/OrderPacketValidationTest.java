@@ -99,6 +99,30 @@ class OrderPacketValidationTest {
     }
 
     @Test
+    void directMovementAcceptsOnlyKnownModifierFlags() {
+        String id = UUID.randomUUID().toString();
+        for (int flags : List.of(0, OrderPacket.DIRECT_SPRINT, OrderPacket.DIRECT_JUMP,
+                OrderPacket.DIRECT_DODGE, OrderPacket.DIRECT_CROUCH, OrderPacket.DIRECT_MOVE_FLAGS)) {
+            assertTrue(new OrderPacket(OrderPacket.DIRECT_CONTROL, List.of(id),
+                    OrderPacket.DIRECT_MOVE, 1.0D, 90.0D, 0.0D, "", false, flags).valid(),
+                    "Expected valid direct movement flags " + flags);
+        }
+        assertFalse(new OrderPacket(OrderPacket.DIRECT_CONTROL, List.of(id),
+                OrderPacket.DIRECT_MOVE, 1.0D, 90.0D, 0.0D, "", false, 16).valid());
+    }
+
+    @Test
+    void directActionFlagsAreNotAcceptedByAttackOrAbilityPackets() {
+        String id = UUID.randomUUID().toString();
+        assertFalse(new OrderPacket(OrderPacket.DIRECT_CONTROL, List.of(id),
+                OrderPacket.DIRECT_ATTACK, 0, 0, 0, UUID.randomUUID().toString(), false,
+                OrderPacket.DIRECT_SPRINT).valid());
+        assertFalse(new OrderPacket(OrderPacket.DIRECT_CONTROL, List.of(id),
+                OrderPacket.DIRECT_ABILITY, 0, 0, 0, "", false,
+                OrderPacket.DIRECT_DODGE).valid());
+    }
+
+    @Test
     void guardIsAStableSquadCommandKind() {
         assertEquals("GUARD", Squads.Kind.GUARD.name());
         assertNotEquals(Squads.Kind.HOLD, Squads.Kind.GUARD);
