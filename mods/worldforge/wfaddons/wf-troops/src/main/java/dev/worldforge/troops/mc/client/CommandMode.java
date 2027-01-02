@@ -113,6 +113,9 @@ public final class CommandMode {
             "key.wf_troops.direct_reload", GLFW.GLFW_KEY_T, "key.categories.wf_troops");
     static final KeyMapping DIRECT_FIRE_SELECT = new KeyMapping(
             "key.wf_troops.direct_fire_select", GLFW.GLFW_KEY_B, "key.categories.wf_troops");
+    static final KeyMapping DIRECT_AIM_MODE = new KeyMapping(
+            "key.wf_troops.direct_aim_mode", GLFW.GLFW_KEY_M, "key.categories.wf_troops");
+    private static boolean directPointAimMode = true;
     private static boolean playerBodyParticipating = true;
     private static boolean playerBodyOrderIssued;
     private static boolean manualTakeoverLatched;
@@ -628,6 +631,7 @@ public final class CommandMode {
         e.register(DIRECT_RANGED);
         e.register(DIRECT_RELOAD);
         e.register(DIRECT_FIRE_SELECT);
+        e.register(DIRECT_AIM_MODE);
         e.register(MODE_CYCLE);
         e.register(PLAYER_BODY_TOGGLE);
         e.register(RADIAL_COMMAND);
@@ -832,11 +836,20 @@ public final class CommandMode {
             event.setSwingHand(false);
             if (attack) {
                 HitResult directHit = mc.hitResult;
-                if (directHit instanceof EntityHitResult entityHit
+                if (directFirearmActive() && directPointAimMode && directHit != null
+                        && directHit.getType() != HitResult.Type.MISS) {
+                    Vec3 point = directHit.getLocation();
+                    sendDirect(new OrderPacket(OrderPacket.DIRECT_CONTROL, List.of(directUnitId.toString()),
+                            OrderPacket.DIRECT_FIRE_POINT, point.x, point.y, point.z, "", false, 0));
+                } else if (directHit instanceof EntityHitResult entityHit
                         && entityHit.getEntity() instanceof LivingEntity target
                         && target.isAlive() && !target.getUUID().equals(directUnitId)) {
                     sendDirect(new OrderPacket(OrderPacket.DIRECT_CONTROL, List.of(directUnitId.toString()),
                             OrderPacket.DIRECT_ATTACK, 0, 0, 0, target.getUUID().toString(), false, 0));
+                } else if (directFirearmActive() && directHit != null) {
+                    Vec3 point = directHit.getLocation();
+                    sendDirect(new OrderPacket(OrderPacket.DIRECT_CONTROL, List.of(directUnitId.toString()),
+                            OrderPacket.DIRECT_FIRE_POINT, point.x, point.y, point.z, "", false, 0));
                 } else {
                     mc.player.displayClientMessage(Component.literal("Наведитесь на цель и нажмите ЛКМ"), true);
                 }
@@ -1689,6 +1702,11 @@ public final class CommandMode {
         while (DIRECT_FIRE_SELECT.consumeClick())
             sendDirect(new OrderPacket(OrderPacket.DIRECT_CONTROL, List.of(directUnitId.toString()),
                     OrderPacket.DIRECT_FIRE_SELECT, 0, 0, 0, "", false, 0));
+        while (DIRECT_AIM_MODE.consumeClick()) {
+            directPointAimMode = !directPointAimMode;
+            mc.player.displayClientMessage(Component.literal(directPointAimMode
+                    ? "Прицеливание: точечное" : "Прицеливание: по существу"), true);
+        }
         while (DIRECT_RANGED.consumeClick()) {
             if (mc.hitResult instanceof EntityHitResult hit && hit.getEntity() instanceof LivingEntity target)
                 sendDirect(new OrderPacket(OrderPacket.DIRECT_CONTROL, List.of(directUnitId.toString()),
