@@ -11,6 +11,7 @@ import dev.worldforge.mod.api.ActionResult;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.ai.navigation.PathNavigation;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.ai.goal.Goal;
@@ -427,7 +428,8 @@ public final class ExternalMobController {
                 mob.getPersistentData().putLong("wf_troops_direct_parry_until", nowTick + 5L);
             }
             if ((flags & OrderPacket.DIRECT_JUMP) != 0 && mob.onGround()) {
-                mob.jumpFromGround();
+                mob.setDeltaMovement(mob.getDeltaMovement().x, Math.max(mob.getDeltaMovement().y, 0.42D), mob.getDeltaMovement().z);
+                mob.hurtMarked = true;
             }
             double length = Math.hypot(input.x(), input.z());
             if (length < 0.05D) {
@@ -448,16 +450,16 @@ public final class ExternalMobController {
             if ((flags & OrderPacket.DIRECT_CROUCH) != 0) speedFactor *= 0.45D;
             if ((flags & OrderPacket.DIRECT_DODGE) != 0) {
                 long ready = mob.getPersistentData().getLong("wf_troops_direct_dodge_ready");
-                double stamina = dataValue(mob, "wf_people_stamina",
+                double dodgeStamina = dataValue(mob, "wf_people_stamina",
                         mob.getPersistentData().contains("wf_troops_direct_stamina")
                                 ? mob.getPersistentData().getFloat("wf_troops_direct_stamina") : 100.0D);
-                if (nowTick >= ready && stamina >= 25.0D) {
+                if (nowTick >= ready && dodgeStamina >= 25.0D) {
                     double dodgeX = dx * 1.15D, dodgeZ = dz * 1.15D;
                     mob.setDeltaMovement(dodgeX, Math.max(0.08D, mob.getDeltaMovement().y), dodgeZ);
                     mob.hurtMarked = true;
                     mob.getPersistentData().putLong("wf_troops_direct_dodge_ready", nowTick + 24L);
-                    mob.getPersistentData().putFloat("wf_troops_direct_stamina", (float) (stamina - 25.0D));
-                    mob.getPersistentData().putDouble("wf_people_stamina", stamina - 25.0D);
+                    mob.getPersistentData().putFloat("wf_troops_direct_stamina", (float) (dodgeStamina - 25.0D));
+                    mob.getPersistentData().putDouble("wf_people_stamina", dodgeStamina - 25.0D);
                 }
                 speedFactor = 1.0D;
             }
