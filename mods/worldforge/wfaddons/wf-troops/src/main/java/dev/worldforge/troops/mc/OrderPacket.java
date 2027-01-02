@@ -64,7 +64,7 @@ public record OrderPacket(int action, List<String> ids, int kind, double x, doub
             if(ids.size()!=1||kind<DIRECT_MOVE||kind>DIRECT_FIRE_POINT||arg<0||arg>(kind==DIRECT_MOVE?DIRECT_MOVE_FLAGS:3)||queue
                     ||!Double.isFinite(x)||!Double.isFinite(y)||!Double.isFinite(z))return false;
             if (kind == DIRECT_FIRE_POINT) {
-                if (arg < 0 || arg > 1 || !target.isEmpty() || Math.abs(x) > 30_000_000.0D
+                if (arg != 0 || !target.isEmpty() || Math.abs(x) > 30_000_000.0D
                         || Math.abs(z) > 30_000_000.0D || y < -2048.0D || y > 4096.0D) return false;
                 try { UUID.fromString(ids.get(0)); } catch (RuntimeException invalid) { return false; }
                 return true;
