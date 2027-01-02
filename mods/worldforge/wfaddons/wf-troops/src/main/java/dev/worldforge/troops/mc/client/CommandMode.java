@@ -111,6 +111,8 @@ public final class CommandMode {
             "key.wf_troops.direct_ranged", GLFW.GLFW_KEY_G, "key.categories.wf_troops");
     static final KeyMapping DIRECT_RELOAD = new KeyMapping(
             "key.wf_troops.direct_reload", GLFW.GLFW_KEY_T, "key.categories.wf_troops");
+    static final KeyMapping DIRECT_FIRE_SELECT = new KeyMapping(
+            "key.wf_troops.direct_fire_select", GLFW.GLFW_KEY_B, "key.categories.wf_troops");
     private static boolean playerBodyParticipating = true;
     private static boolean playerBodyOrderIssued;
     private static boolean manualTakeoverLatched;
@@ -625,6 +627,7 @@ public final class CommandMode {
         e.register(DIRECT_PARRY);
         e.register(DIRECT_RANGED);
         e.register(DIRECT_RELOAD);
+        e.register(DIRECT_FIRE_SELECT);
         e.register(MODE_CYCLE);
         e.register(PLAYER_BODY_TOGGLE);
         e.register(RADIAL_COMMAND);
@@ -1643,6 +1646,9 @@ public final class CommandMode {
         while (DIRECT_RELOAD.consumeClick())
             sendDirect(new OrderPacket(OrderPacket.DIRECT_CONTROL, List.of(directUnitId.toString()),
                     OrderPacket.DIRECT_RELOAD, 0, 0, 0, "", false, 0));
+        while (DIRECT_FIRE_SELECT.consumeClick())
+            sendDirect(new OrderPacket(OrderPacket.DIRECT_CONTROL, List.of(directUnitId.toString()),
+                    OrderPacket.DIRECT_FIRE_SELECT, 0, 0, 0, "", false, 0));
         while (DIRECT_RANGED.consumeClick()) {
             if (mc.hitResult instanceof EntityHitResult hit && hit.getEntity() instanceof LivingEntity target)
                 sendDirect(new OrderPacket(OrderPacket.DIRECT_CONTROL, List.of(directUnitId.toString()),
