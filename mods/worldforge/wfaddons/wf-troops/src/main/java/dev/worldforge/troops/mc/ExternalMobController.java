@@ -199,17 +199,19 @@ public final class ExternalMobController {
                 return ActionResult.fail("Цель дальнего выстрела недоступна");
             if (mob.getMainHandItem().isEmpty())
                 return ActionResult.fail("Для дальнего выстрела требуется оружие в основной руке");
-            // TaCZ owns its gun state, ballistics, fire mode and ammunition.
+            long now = player.serverLevel().getGameTime();
+            if (now < mob.getPersistentData().getLong("wf_troops_direct_attack_ready"))
+                return ActionResult.fail("Оружие ещё восстанавливается");
             if (TaCZCompatibility.isGun(mob)) {
                 TaCZCompatibility.ShootResult result = TaCZCompatibility.shootAt(mob, target);
-                return result == TaCZCompatibility.ShootResult.SUCCESS
-                        ? ActionResult.ok("Выстрел TaCZ выполнен")
-                        : ActionResult.fail(result == TaCZCompatibility.ShootResult.REJECTED
-                                ? "TaCZ отклонил выстрел: проверьте патроны, затвор и перезарядку"
-                                : "API TaCZ недоступен для этого существа");
+                if (result != TaCZCompatibility.ShootResult.SUCCESS)
+                    return ActionResult.fail("TaCZ не выстрелил: проверьте боезапас, затвор и перезарядку");
+                mob.getPersistentData().putLong("wf_troops_direct_attack_ready", now + 4L);
+                return ActionResult.ok("Выстрел TaCZ выполнен");
             }
             if (mob instanceof net.minecraft.world.entity.monster.RangedAttackMob ranged) {
                 ranged.performRangedAttack(target, 1.0F);
+                mob.getPersistentData().putLong("wf_troops_direct_attack_ready", now + 20L);
                 return ActionResult.ok("Дальний выстрел выполнен");
             }
             return ActionResult.fail("Это существо не имеет совместимого дальнобойного исполнителя");
