@@ -805,6 +805,30 @@ public final class CommandMode {
         boolean attack = event.isAttack();
         boolean use = event.isUseItem();
         if (!attack && !use) return;
+        if (directUnitId != null) {
+            event.setCanceled(true);
+            event.setSwingHand(false);
+            if (attack) {
+                HitResult directHit = mc.hitResult;
+                if (directHit instanceof EntityHitResult entityHit
+                        && entityHit.getEntity() instanceof LivingEntity target
+                        && target.isAlive() && !target.getUUID().equals(directUnitId)) {
+                    sendDirect(new OrderPacket(OrderPacket.DIRECT_CONTROL, List.of(directUnitId.toString()),
+                            OrderPacket.DIRECT_ATTACK, 0, 0, 0, target.getUUID().toString(), false, 0));
+                } else {
+                    mc.player.displayClientMessage(Component.literal("Наведитесь на цель и нажмите ЛКМ"), true);
+                }
+            } else {
+                HitResult directHit = mc.hitResult;
+                if (directHit instanceof BlockHitResult blockHit) {
+                    BlockPos pos = blockHit.getBlockPos();
+                    if (!mc.level.getBlockState(pos).isAir()) {
+                        mc.player.displayClientMessage(Component.literal("Взаимодействие с блоками выбранного юнита пока доступно через его предметы и способности"), true);
+                    }
+                }
+            }
+            return;
+        }
         CursorDebug cursor = cursorDebugAt(mc,
                 mc.getWindow().getGuiScaledWidth() * 0.5D,
                 mc.getWindow().getGuiScaledHeight() * 0.5D);
@@ -1480,6 +1504,7 @@ public final class CommandMode {
         directCamera.setPos(x, mob.getY() + 5.2D, z);
         directCamera.setYRot(directCameraYaw);
         directCamera.setXRot(32.0F);
+        mc.setCameraEntity(directCamera);
     }
 
     private static void leaveDirectUnit(Minecraft mc, boolean returnToRts) {
@@ -1489,7 +1514,10 @@ public final class CommandMode {
                 OrderPacket.DIRECT_RELEASE, 0, 0, 0, "", false, 0));
         directUnitId = null;
         directCamera = null;
-        if (mc != null && mc.player != null) mc.setCameraEntity(mc.player);
+        if (mc != null && mc.player != null) {
+            mc.setCameraEntity(mc.player);
+            mc.options.setCameraType(prevCamera);
+        }
         if (returnToRts && mc != null && mc.player != null) {
             firstPersonCommand = false;
             enter(mc);
@@ -1512,7 +1540,9 @@ public final class CommandMode {
         mc.player.input.leftImpulse = 0.0F;
         mc.player.input.jumping = false;
         mc.player.setDeltaMovement(Vec3.ZERO);
-        directCameraYaw = mc.player.getYRot();
+        directCameraYaw = directCamera == null ? mc.player.getYRot() : directCamera.getYRot();
+        mc.player.setYRot(directCameraYaw);
+        mc.player.setXRot(32.0F);
         updateDirectCamera(mc, mob);
         for (int slot = 0; slot < DIRECT_ABILITIES.length; slot++) {
             while (DIRECT_ABILITIES[slot].consumeClick()) {
