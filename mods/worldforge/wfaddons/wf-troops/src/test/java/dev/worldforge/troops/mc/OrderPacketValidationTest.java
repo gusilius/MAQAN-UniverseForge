@@ -131,7 +131,7 @@ class OrderPacketValidationTest {
                     "Expected valid direct movement flags " + flags);
         }
         assertFalse(new OrderPacket(OrderPacket.DIRECT_CONTROL, List.of(id),
-                OrderPacket.DIRECT_MOVE, 1.0D, 90.0D, 0.0D, "", false, 16).valid());
+                OrderPacket.DIRECT_MOVE, 1.0D, 90.0D, 0.0D, "", false, 32).valid());
     }
 
     @Test
