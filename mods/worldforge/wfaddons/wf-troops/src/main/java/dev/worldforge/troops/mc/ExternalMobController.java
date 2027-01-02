@@ -155,10 +155,10 @@ public final class ExternalMobController {
     /** Apply the latest short-lived input after strategic orders have been advanced. */
     static void stepDirectControl(MinecraftServer server) {
         if (server == null) return;
-        long now = server.overworld().getGameTime();
         for (Map.Entry<UUID, DirectInput> entry : DIRECT_INPUTS.entrySet()) {
             ServerPlayer player = server.getPlayerList().getPlayer(entry.getKey());
             DirectInput input = entry.getValue();
+            long now = player == null ? input.lastTick() + 9L : player.serverLevel().getGameTime();
             if (player == null || !player.isAlive() || now - input.lastTick() > 8L) {
                 DIRECT_INPUTS.remove(entry.getKey(), input);
                 for (net.minecraft.server.level.ServerLevel level : server.getAllLevels()) {
