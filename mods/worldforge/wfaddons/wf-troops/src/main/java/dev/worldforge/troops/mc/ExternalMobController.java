@@ -214,13 +214,16 @@ public final class ExternalMobController {
             net.minecraft.world.phys.Vec3 impact = obstruction.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK
                     ? obstruction.getLocation() : end;
             net.minecraft.world.phys.AABB corridor = new net.minecraft.world.phys.AABB(origin, impact).inflate(0.65D);
-            LivingEntity selected = player.serverLevel().getEntitiesOfClass(LivingEntity.class, corridor,
-                    candidate -> candidate != mob && candidate.isAlive() && candidate.isPickable()
-                            && mob.canAttack(candidate) && !mob.isAlliedTo(candidate))
-                    .stream().filter(candidate -> candidate.getBoundingBox().inflate(0.15D)
-                            .clip(origin, impact).isPresent())
-                    .min(java.util.Comparator.comparingDouble(candidate -> candidate.distanceToSqr(origin)))
-                    .orElse(null);
+            LivingEntity selected = null;
+            if (packet.arg() == 1) {
+                selected = player.serverLevel().getEntitiesOfClass(LivingEntity.class, corridor,
+                        candidate -> candidate != mob && candidate.isAlive() && candidate.isPickable()
+                                && mob.canAttack(candidate) && !mob.isAlliedTo(candidate))
+                        .stream().filter(candidate -> candidate.getBoundingBox().inflate(0.15D)
+                                .clip(origin, impact).isPresent())
+                        .min(java.util.Comparator.comparingDouble(candidate -> candidate.distanceToSqr(origin)))
+                        .orElse(null);
+            }
             if (selected != null) {
                 if (!mob.hasLineOfSight(selected))
                     return ActionResult.fail("Цель закрыта препятствием");
@@ -239,7 +242,9 @@ public final class ExternalMobController {
                     return ActionResult.fail("TaCZ не выполнил выстрел в точку");
             }
             mob.getPersistentData().putLong("wf_troops_direct_attack_ready", now + 4L);
-            return ActionResult.ok(selected == null ? "Выстрел в точку выполнен" : "Цель под прицелом подтверждена сервером");
+            return ActionResult.ok(selected == null
+                    ? (packet.arg() == 1 ? "Цель не найдена: выстрел в точку" : "Выстрел в точку выполнен")
+                    : "Цель под прицелом подтверждена сервером");
         }
         if (packet.kind() == OrderPacket.DIRECT_RANGED) {
             Entity targetRaw;
