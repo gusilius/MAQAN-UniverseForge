@@ -192,12 +192,15 @@ public final class ExternalMobController {
                     return ActionResult.fail("Объект слишком далеко");
                 if (player.serverLevel().isEmptyBlock(pos))
                     return ActionResult.fail("Здесь нет объекта");
-                InteractionHand hand = mob.getMainHandItem().isEmpty()
+                InteractionHand hand = player.getMainHandItem().isEmpty()
                         ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
                 net.minecraft.world.phys.BlockHitResult hit = new net.minecraft.world.phys.BlockHitResult(
                         net.minecraft.world.phys.Vec3.atCenterOf(pos), net.minecraft.core.Direction.UP, pos, false);
+                // Forge's block interaction contract requires a Player. The controlled
+                // Mob supplies the authoritative reach/position check; the owning player
+                // receives container screens and normal server-side interaction handling.
                 net.minecraft.world.InteractionResult result = player.serverLevel().getBlockState(pos)
-                        .use(player.serverLevel(), mob, hand, hit);
+                        .use(player.serverLevel(), player, hand, hit);
                 return result.consumesAction() ? ActionResult.ok("Взаимодействие выполнено")
                         : ActionResult.fail("Объект не поддерживает это взаимодействие");
             } catch (RuntimeException invalid) {
