@@ -283,6 +283,7 @@ final class TroopController {
                 s.executionReason = "";
                 if (s.formationLocked) holdFormation(s, alive, cx, cz);
                 else for (TroopEntity troop : alive) {
+                    if (troop.getPersistentData().getBoolean("wf_troops_direct_control")) continue;
                     troop.hasDest = false;
                     troop.forced = null;
                     troop.engage = TroopEntity.Engage.NONE;
@@ -320,6 +321,7 @@ final class TroopController {
                 if (o != null) s.formationLocked = true;
                 if (s.formationLocked) holdFormation(s, alive, cx, cz);
                 else for (TroopEntity t : alive) {
+                    if (t.getPersistentData().getBoolean("wf_troops_direct_control")) continue;
                     t.hasDest = false; t.forced = null;
                     t.engage = o == null ? defaultEngage : TroopEntity.Engage.RANGE;
                 }
@@ -352,6 +354,7 @@ final class TroopController {
                     // toward a threat and gradually destroys the assigned frontage.
                     for (int i = 0; i < alive.size(); i++) {
                         TroopEntity t = alive.get(i);
+                        if (t.getPersistentData().getBoolean("wf_troops_direct_control")) continue;
                         int slot = TroopsMod.SQUADS.formationSlot(s.id, new Squads.MemberRef(Squads.MemberKind.TROOP, t.getUUID().toString()));
                         double[] w = s.transientSelection
                                 ? s.deploymentSlots.getOrDefault(t.getUUID().toString(),
@@ -447,6 +450,7 @@ final class TroopController {
                             destination[0], destination[1], yaw, alive.get(0).level());
                     for (int i = 0; i < alive.size(); i++) {
                         TroopEntity t = alive.get(i);
+                        if (t.getPersistentData().getBoolean("wf_troops_direct_control")) continue;
                         int slot = TroopsMod.SQUADS.ensureFormationSlot(s.id, t.getUUID().toString());
                         double[] point = s.transientSelection
                                 ? s.deploymentSlots.getOrDefault(t.getUUID().toString(),
@@ -499,7 +503,8 @@ final class TroopController {
                         s.executionReason = "Цель уничтожена";
                         break;
                     }
-                    for (TroopEntity t : alive) { t.hasDest = false; t.forced = target.getUUID(); t.engage = TroopEntity.Engage.FULL; }
+                    for (TroopEntity t : alive) {
+                    if (t.getPersistentData().getBoolean("wf_troops_direct_control")) continue; t.hasDest = false; t.forced = target.getUUID(); t.engage = TroopEntity.Engage.FULL; }
                     s.executionMoving = alive.size();
                     s.executionBlocked = 0;
                 }
@@ -524,6 +529,7 @@ final class TroopController {
                     int followMoving = 0;
                     for (int i = 0; i < alive.size(); i++) {
                         TroopEntity t = alive.get(i);
+                        if (t.getPersistentData().getBoolean("wf_troops_direct_control")) continue;
                         int slot = TroopsMod.SQUADS.formationSlot(s.id,
                                 new Squads.MemberRef(Squads.MemberKind.TROOP, t.getUUID().toString()));
                         double[] point = s.transientSelection
@@ -897,6 +903,7 @@ final class TroopController {
                 : 0.0;
         List<TroopEntity> leaders = new ArrayList<>();
         for (TroopEntity troop : alive) {
+                    if (troop.getPersistentData().getBoolean("wf_troops_direct_control")) continue;
             boolean appointed = !squad.leaderCharacterId.isEmpty()
                     && squad.leaderCharacterId.equals(troop.characterId);
             double aura = Leadership.aura(troop.def() == null ? 0 : troop.def().aura(),
@@ -940,6 +947,7 @@ final class TroopController {
         }
         for (int i = 0; i < n; i++) {
             TroopEntity t = alive.get(i);
+                        if (t.getPersistentData().getBoolean("wf_troops_direct_control")) continue;
             boolean led = false;
             int nearby = SPATIAL.query(t.getX(), t.getZ(), Leadership.MAX_AURA);
             for (int candidate = 0; candidate < nearby; candidate++) {
@@ -960,6 +968,7 @@ final class TroopController {
             double[] retreat = near ? Morale.flee(frame.cx(), frame.cz(),
                     frame.enemies()[1], frame.enemies()[2], 30) : new double[]{frame.cx(), frame.cz()};
             for (TroopEntity troop : alive) {
+                    if (troop.getPersistentData().getBoolean("wf_troops_direct_control")) continue;
                 troop.hasDest = true;
                 troop.destX = retreat[0];
                 troop.destZ = retreat[1];
