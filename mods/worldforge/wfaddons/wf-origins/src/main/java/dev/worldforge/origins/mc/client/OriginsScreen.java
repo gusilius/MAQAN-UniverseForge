@@ -14,6 +14,16 @@ import java.util.function.Consumer;
 public class OriginsScreen extends Screen {
     private static final int W = 860, H = 500;
     private static final String[] TABS = {"Класс", "Раса", "Профессии", "Итог"};
+    // Keep the editor's choices aligned with Origins.validBiology() on the server.
+    private static final String[][] BIOLOGY_VALUES = {
+            {"humanoid", "quadruped", "serpentine", "avian", "aquatic", "insectoid"},
+            {"skin", "fur", "scales", "feathers", "chitin", "stone", "smooth"},
+            {"bipedal", "quadrupedal", "flight", "swimming", "burrowing", "slithering"},
+            {"sight", "darkvision", "echolocation", "scent", "vibration", "thermal"},
+            {"temperate", "cold", "arid", "aquatic", "subterranean", "aerial"}
+    };
+    private final String[] biologyDraft = {"humanoid", "skin", "bipedal", "sight", "temperate"};
+    private String biologyDraftOwner = "";
     private Map<String, Object> m = new LinkedHashMap<>();
     private List<Map<String, Object>> classes = new ArrayList<>(), races = new ArrayList<>(), profs = new ArrayList<>();
     private final Map<String, List<Map<String, Object>>> raceChildren = new LinkedHashMap<>();
