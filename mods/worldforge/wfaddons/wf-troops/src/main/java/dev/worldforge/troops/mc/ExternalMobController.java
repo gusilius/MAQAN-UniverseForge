@@ -130,6 +130,70 @@ public final class ExternalMobController {
             }
             return ActionResult.ok("Цель атаки назначена");
         }
+        if (packet.kind() == OrderPacket.DIRECT_PARRY) {
+            long now = player.serverLevel().getGameTime();
+            long until = mob.getPersistentData().getLong("wf_troops_direct_parry_until");
+            if (now <= until) {
+                mob.getPersistentData().putLong("wf_troops_direct_counter_until", now + 30L);
+                mob.getPersistentData().putBoolean("wf_troops_direct_counter_ready", true);
+                return ActionResult.ok("Парирование: окно контратаки открыто");
+            }
+            return ActionResult.fail("Сейчас нет удара для парирования");
+        }
+        if (packet.kind() == OrderPacket.DIRECT_HEAVY) {
+            long now = player.serverLevel().getGameTime();
+            if (now < mob.getPersistentData().getLong("wf_troops_direct_stamina_ready"))
+                return ActionResult.fail("Недостаточно выносливости для тяжёлой атаки");
+            if (mob.getMainHandItem().isEmpty()) return ActionResult.fail("Для тяжёлой атаки нужно оружие");
+            Entity targetRaw;
+            try { targetRaw = player.serverLevel().getEntity(UUID.fromString(packet.target())); }
+            catch (RuntimeException invalid) { targetRaw = null; }
+            if (!(targetRaw instanceof LivingEntity target) || !target.isAlive() || target == mob
+                    || !mob.canAttack(target) || mob.isAlliedTo(target)
+                    || mob.distanceToSqr(target) > 25.0D || !mob.hasLineOfSight(target))
+                return ActionResult.fail("Цель тяжёлой атаки недоступна");
+            mob.getPersistentData().putLong("wf_troops_direct_stamina_ready", now + 100L);
+            mob.getPersistentData().putLong("wf_troops_direct_heavy_until", now + 8L);
+            float damage = (float) (mob.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE) * 1.65D);
+            target.hurt(player.serverLevel().damageSources().mobAttack(mob), damage);
+            target.knockback(0.75D, mob.getX() - target.getX(), mob.getZ() - target.getZ());
+            return ActionResult.ok("Тяжёлая атака выполнена");
+        }
+        if (packet.kind() == OrderPacket.DIRECT_RANGED) {
+            if (!(mob instanceof net.minecraft.world.entity.monster.RangedAttackMob ranged))
+                return ActionResult.fail("Это существо не умеет атаковать на расстоянии");
+            Entity targetRaw;
+            try { targetRaw = player.serverLevel().getEntity(UUID.fromString(packet.target())); }
+            catch (RuntimeException invalid) { targetRaw = null; }
+            if (!(targetRaw instanceof LivingEntity target) || !target.isAlive() || target == mob
+                    || !mob.canAttack(target) || mob.isAlliedTo(target)
+                    || mob.distanceToSqr(target) > 48.0D * 48.0D || !mob.hasLineOfSight(target))
+                return ActionResult.fail("Цель дальнего выстрела недоступна");
+            ItemStack ammo = mob.getProjectile(mob.getItemInHand(InteractionHand.MAIN_HAND));
+            if (ammo.isEmpty()) return ActionResult.fail("Нет подходящих боеприпасов");
+            ranged.performRangedAttack(target, 1.0F);
+            return ActionResult.ok("Дальний выстрел выполнен");
+        }
+        if (packet.kind() == OrderPacket.DIRECT_INTERACT) {
+            String[] parts = packet.target().split(",", -1);
+            try {
+                BlockPos pos = new BlockPos(Integer.parseInt(parts[0]), Integer.parseInt(parts[1]), Integer.parseInt(parts[2]));
+                if (!mob.blockPosition().closerThan(pos, 5.0D))
+                    return ActionResult.fail("Объект слишком далеко");
+                if (player.serverLevel().isEmptyBlock(pos))
+                    return ActionResult.fail("Здесь нет объекта");
+                InteractionHand hand = mob.getMainHandItem().isEmpty()
+                        ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
+                net.minecraft.world.phys.BlockHitResult hit = new net.minecraft.world.phys.BlockHitResult(
+                        net.minecraft.world.phys.Vec3.atCenterOf(pos), net.minecraft.core.Direction.UP, pos, false);
+                net.minecraft.world.InteractionResult result = player.serverLevel().getBlockState(pos)
+                        .use(player.serverLevel(), mob, hand, hit);
+                return result.consumesAction() ? ActionResult.ok("Взаимодействие выполнено")
+                        : ActionResult.fail("Объект не поддерживает это взаимодействие");
+            } catch (RuntimeException invalid) {
+                return ActionResult.fail("Некорректная цель взаимодействия");
+            }
+        }
         if (packet.kind() == OrderPacket.DIRECT_ABILITY) {
             if (!net.minecraftforge.fml.ModList.get().isLoaded("wf_people"))
                 return ActionResult.fail("Система способностей недоступна");
@@ -204,6 +268,13 @@ public final class ExternalMobController {
                 continue;
             }
             int flags = input.flags();
+            long nowTick = player.serverLevel().getGameTime();
+            if ((flags & OrderPacket.DIRECT_BLOCK) != 0 && mob.getOffhandItem().canPerformAction(net.minecraftforge.common.ToolActions.SHIELD_BLOCK)) {
+                mob.getPersistentData().putBoolean("wf_troops_direct_blocking", true);
+                mob.getPersistentData().putLong("wf_troops_direct_parry_until", nowTick + 5L);
+                mob.getPersistentData().putLong("wf_troops_direct_stamina_ready",
+                        Math.max(nowTick, mob.getPersistentData().getLong("wf_troops_direct_stamina_ready")));
+            } else mob.getPersistentData().putBoolean("wf_troops_direct_blocking", false);
             if ((flags & OrderPacket.DIRECT_JUMP) != 0 && mob.onGround()) {
                 mob.jumpFromGround();
             }
@@ -224,7 +295,17 @@ public final class ExternalMobController {
             double dx = input.x() / length, dz = input.z() / length;
             double speedFactor = (flags & OrderPacket.DIRECT_SPRINT) != 0 ? 1.65D : 1.0D;
             if ((flags & OrderPacket.DIRECT_CROUCH) != 0) speedFactor *= 0.45D;
-            if ((flags & OrderPacket.DIRECT_DODGE) != 0) speedFactor *= 2.1D;
+            if ((flags & OrderPacket.DIRECT_DODGE) != 0) {
+                long ready = mob.getPersistentData().getLong("wf_troops_direct_dodge_ready");
+                if (nowTick >= ready && mob.getPersistentData().getLong("wf_troops_direct_stamina_ready") <= nowTick) {
+                    double dodgeX = dx * 1.15D, dodgeZ = dz * 1.15D;
+                    mob.setDeltaMovement(dodgeX, Math.max(0.08D, mob.getDeltaMovement().y), dodgeZ);
+                    mob.hurtMarked = true;
+                    mob.getPersistentData().putLong("wf_troops_direct_dodge_ready", nowTick + 24L);
+                    mob.getPersistentData().putLong("wf_troops_direct_stamina_ready", nowTick + 55L);
+                }
+                speedFactor = 1.0D;
+            }
             mob.setShiftKeyDown((flags & OrderPacket.DIRECT_CROUCH) != 0);
             if (mob instanceof TroopEntity troop) {
                 troop.hasDest = true;
