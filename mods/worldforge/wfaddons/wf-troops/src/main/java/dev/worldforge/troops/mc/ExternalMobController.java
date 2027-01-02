@@ -105,7 +105,8 @@ public final class ExternalMobController {
             mob.getPersistentData().putUUID(DIRECT_CONTROL + "_owner", player.getUUID());
             mob.getPersistentData().putBoolean(DIRECT_CONTROL, true);
             DIRECT_INPUTS.put(player.getUUID(), new DirectInput(unitId, packet.x(), packet.z(),
-                    (float) packet.y(), player.serverLevel().getGameTime(), null));
+                    (float) packet.y(), player.serverLevel().getGameTime(),
+                    previous != null && previous.unitId().equals(unitId) ? previous.attackTarget() : null));
             return ActionResult.ok("Прямое управление юнитом активно");
         }
         if (packet.kind() == OrderPacket.DIRECT_ATTACK) {
@@ -160,11 +161,13 @@ public final class ExternalMobController {
             DirectInput input = entry.getValue();
             if (player == null || !player.isAlive() || now - input.lastTick() > 8L) {
                 DIRECT_INPUTS.remove(entry.getKey(), input);
-                if (player != null) {
-                    Entity stale = player.serverLevel().getEntity(input.unitId());
+                for (net.minecraft.server.level.ServerLevel level : server.getAllLevels()) {
+                    Entity stale = level.getEntity(input.unitId());
                     if (stale instanceof Mob mob) {
                         mob.getPersistentData().remove(DIRECT_CONTROL);
+                        mob.getPersistentData().remove(DIRECT_CONTROL + "_owner");
                         restore(mob);
+                        break;
                     }
                 }
                 continue;
