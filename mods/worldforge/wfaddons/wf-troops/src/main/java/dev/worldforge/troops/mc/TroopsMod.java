@@ -4566,6 +4566,7 @@ public class TroopsMod {
                     goals.activeMovementGoals(), goals.activeTargetGoals(), navigation.requests(),
                     navigation.skippedDuplicateRequests(), navigation.activeBrains());
         }
+        ExternalMobController.stepDirectControl(server);
         for (ServerPlayer player : server.getPlayerList().getPlayers())
             PlayerBodyOrders.tick(player);
         if (ticks % 100 == 0) {
@@ -5059,6 +5060,14 @@ public class TroopsMod {
     }
 
     static void handleOrder(ServerPlayer p, OrderPacket o) {
+        if (o.action() == OrderPacket.DIRECT_CONTROL) {
+            ActionResult result = ExternalMobController.directControl(p, o);
+            NET.send(PacketDistributor.PLAYER.with(() -> p), new OrderResultPacket(
+                    o.requestId(), result != null && result.ok,
+                    result == null ? "Прямое управление отклонено" : result.message,
+                    o.action(), o.kind(), o.arg(), o.ids(), 0, p.getY(), 0, o.target(), false));
+            return;
+        }
         // Campaign management is a server-authoritative, read-only/action RPC surface for the in-game workspace.
         if (o.action() == OrderPacket.CAMPAIGN_BATTLE_LIST) { sendCampaignBattleList(p, o); return; }
         if (o.action() == OrderPacket.CAMPAIGN_PRISONER_LIST) { sendCampaignPrisonerList(p, o); return; }
