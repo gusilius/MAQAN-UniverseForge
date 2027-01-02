@@ -170,21 +170,29 @@ public final class ExternalMobController {
             return ActionResult.ok("Тяжёлая атака выполнена");
         }
         if (packet.kind() == OrderPacket.DIRECT_RANGED) {
-            if (!(mob instanceof net.minecraft.world.entity.monster.RangedAttackMob ranged))
-                return ActionResult.fail("Это существо не умеет атаковать на расстоянии");
             Entity targetRaw;
             try { targetRaw = player.serverLevel().getEntity(UUID.fromString(packet.target())); }
             catch (RuntimeException invalid) { targetRaw = null; }
             if (!(targetRaw instanceof LivingEntity target) || !target.isAlive() || target == mob
                     || !mob.canAttack(target) || mob.isAlliedTo(target)
-                    || mob.distanceToSqr(target) > 48.0D * 48.0D || !mob.hasLineOfSight(target))
+                    || mob.distanceToSqr(target) > 64.0D * 64.0D || !mob.hasLineOfSight(target))
                 return ActionResult.fail("Цель дальнего выстрела недоступна");
             if (mob.getMainHandItem().isEmpty())
                 return ActionResult.fail("Для дальнего выстрела требуется оружие в основной руке");
-            // The entity's native RangedAttackMob implementation owns projectile
-            // creation and ammunition consumption (including modded projectile types).
-            ranged.performRangedAttack(target, 1.0F);
-            return ActionResult.ok("Дальний выстрел выполнен");
+            // TaCZ owns its gun state, ballistics, fire mode and ammunition.
+            if (TaCZCompatibility.isGun(mob)) {
+                TaCZCompatibility.ShootResult result = TaCZCompatibility.shootAt(mob, target);
+                return result == TaCZCompatibility.ShootResult.SUCCESS
+                        ? ActionResult.ok("Выстрел TaCZ выполнен")
+                        : ActionResult.fail(result == TaCZCompatibility.ShootResult.REJECTED
+                                ? "TaCZ отклонил выстрел: проверьте патроны, затвор и перезарядку"
+                                : "API TaCZ недоступен для этого существа");
+            }
+            if (mob instanceof net.minecraft.world.entity.monster.RangedAttackMob ranged) {
+                ranged.performRangedAttack(target, 1.0F);
+                return ActionResult.ok("Дальний выстрел выполнен");
+            }
+            return ActionResult.fail("Это существо не имеет совместимого дальнобойного исполнителя");
         }
         if (packet.kind() == OrderPacket.DIRECT_INTERACT) {
             String[] parts = packet.target().split(",", -1);
