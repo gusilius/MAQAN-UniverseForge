@@ -90,6 +90,7 @@ public final class CommandMode {
     private static java.util.UUID directUnitId;
     private static Marker directCamera;
     private static float directCameraYaw;
+    private static float lastPlayerMouseYaw;
     private static long lastDirectInputTick;
     private static final KeyMapping[] DIRECT_ABILITIES = {
             new KeyMapping("key.wf_troops.direct_ability_1", GLFW.GLFW_KEY_1, "key.categories.wf_troops"),
@@ -1481,7 +1482,8 @@ public final class CommandMode {
             directUnitId = id;
             directCamera = new Marker(EntityType.MARKER, mc.level);
             directCameraYaw = mc.player.getYRot();
-            mc.options.setCameraType(CameraType.THIRD_PERSON_BACK);
+            lastPlayerMouseYaw = mc.player.getYRot();
+            mc.options.setCameraType(CameraType.FIRST_PERSON);
             mc.setCameraEntity(directCamera);
             firstPersonCommand = true;
             active = false;
@@ -1540,7 +1542,9 @@ public final class CommandMode {
         mc.player.input.leftImpulse = 0.0F;
         mc.player.input.jumping = false;
         mc.player.setDeltaMovement(Vec3.ZERO);
-        directCameraYaw = directCamera == null ? mc.player.getYRot() : directCamera.getYRot();
+        float mouseYaw = mc.player.getYRot();
+        directCameraYaw += net.minecraft.util.Mth.wrapDegrees(mouseYaw - lastPlayerMouseYaw);
+        lastPlayerMouseYaw = mouseYaw;
         mc.player.setYRot(directCameraYaw);
         mc.player.setXRot(32.0F);
         updateDirectCamera(mc, mob);
@@ -1567,7 +1571,7 @@ public final class CommandMode {
         double length = Math.hypot(x, z);
         if (length > 1.0D) { x /= length; z /= length; }
         sendDirect(new OrderPacket(OrderPacket.DIRECT_CONTROL, List.of(directUnitId.toString()),
-                OrderPacket.DIRECT_MOVE, x, 0, z, "", false, 0));
+                OrderPacket.DIRECT_MOVE, x, directCameraYaw, z, "", false, 0));
     }
 
     /** Leave the RTS camera and return control to the player's body without discarding the current selection. */
@@ -2095,12 +2099,7 @@ public final class CommandMode {
             while (CONTROL_SUBJECT.consumeClick()) {
                 if (mc.screen != null && !isPlatformWorkspace(mc.screen)) continue;
                 if (active) {
-                    if (selected().contains(mc.player.getUUID().toString())) {
-                        enterBodyCommand(mc);
-                    } else if (!enterSelectedUnit(mc)) {
-                        mc.player.displayClientMessage(Component.literal(
-                                "Выберите доступного вам юнита или своё тело в RTS"), true);
-                    } else {
+                    if (enterSelectedUnit(mc)) {
                         CommandScreen hosted = hostedCommandView;
                         boolean inShell = isHostedCommandViewActive(mc);
                         hostedCommandView = null;
@@ -2110,6 +2109,14 @@ public final class CommandMode {
                                 shell.getMethod("closeEmbeddedProviderView", Screen.class).invoke(null, hosted);
                             } catch (ReflectiveOperationException | LinkageError ignored) { }
                         } else if (mc.screen instanceof CommandScreen) mc.setScreen(null);
+                    } else if (selected().contains(mc.player.getUUID().toString())) {
+                        enterBodyCommand(mc);
+                    } else {
+                        mc.player.displayClientMessage(Component.literal(
+                                "Выберите доступного вам юнита или своё тело в RTS"), true);
+                    }
+                    /* handled by the shared RTS-to-body transition above */
+                    if (false) {
                     }
                 } else if (directUnitId != null) {
                     leaveDirectUnit(mc, true);
