@@ -289,12 +289,15 @@ public final class ExternalMobController {
             else if ((flags & OrderPacket.DIRECT_BLOCK) == 0)
                 stamina = Math.min(100.0F, stamina + 0.3F);
             mob.getPersistentData().putFloat("wf_troops_direct_stamina", stamina);
-            if ((flags & OrderPacket.DIRECT_BLOCK) != 0 && mob.getOffhandItem().canPerformAction(net.minecraftforge.common.ToolActions.SHIELD_BLOCK)) {
-                mob.getPersistentData().putBoolean("wf_troops_direct_blocking", true);
+            boolean wantsBlock = (flags & OrderPacket.DIRECT_BLOCK) != 0
+                    && mob.getOffhandItem().canPerformAction(net.minecraftforge.common.ToolActions.SHIELD_BLOCK);
+            boolean wasBlocking = mob.getPersistentData().getBoolean("wf_troops_direct_blocking");
+            mob.getPersistentData().putBoolean("wf_troops_direct_blocking", wantsBlock);
+            if (wantsBlock && !wasBlocking) {
+                // A short parry window only on the press edge; holding the shield
+                // reduces damage but cannot produce an endless stream of perfect parries.
                 mob.getPersistentData().putLong("wf_troops_direct_parry_until", nowTick + 5L);
-                mob.getPersistentData().putLong("wf_troops_direct_stamina_ready",
-                        Math.max(nowTick, mob.getPersistentData().getLong("wf_troops_direct_stamina_ready")));
-            } else mob.getPersistentData().putBoolean("wf_troops_direct_blocking", false);
+            }
             if ((flags & OrderPacket.DIRECT_JUMP) != 0 && mob.onGround()) {
                 mob.jumpFromGround();
             }
