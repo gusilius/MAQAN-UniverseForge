@@ -177,6 +177,12 @@ public final class ExternalMobController {
             if (!(raw instanceof Mob mob) || !mob.isAlive()
                     || !player.getUUID().equals(mob.getPersistentData().getUUID(DIRECT_CONTROL + "_owner"))) {
                 DIRECT_INPUTS.remove(entry.getKey(), input);
+                if (raw instanceof Mob staleMob && staleMob.isAlive()) {
+                    staleMob.getPersistentData().remove(DIRECT_CONTROL);
+                    staleMob.getPersistentData().remove(DIRECT_CONTROL + "_owner");
+                    staleMob.setShiftKeyDown(false);
+                    restore(staleMob);
+                }
                 continue;
             }
             mob.setYRot(input.yaw());
@@ -1126,6 +1132,7 @@ public final class ExternalMobController {
         // strategic order resumes, while the player's selection remains client-side.
         mob.getPersistentData().remove(DIRECT_CONTROL);
         mob.getPersistentData().remove(DIRECT_CONTROL + "_owner");
+        mob.setShiftKeyDown(false);
         String squadId = data.getString(SQUAD);
         String owner = data.getString(OWNER);
         Squads.Squad squad = TroopsMod.SQUADS.get(squadId);
