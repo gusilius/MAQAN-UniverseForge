@@ -90,7 +90,9 @@ public final class CommandMode {
     private static java.util.UUID directUnitId;
     private static Marker directCamera;
     private static float directCameraYaw;
-    private static float lastPlayerMouseYaw;
+    private static float directCameraPitch = 32.0F;
+    private static float lastCameraMouseYaw;
+    private static float lastCameraMousePitch = 32.0F;
     private static long lastDirectInputTick;
     private static final KeyMapping[] DIRECT_ABILITIES = {
             new KeyMapping("key.wf_troops.direct_ability_1", GLFW.GLFW_KEY_1, "key.categories.wf_troops"),
@@ -1482,7 +1484,9 @@ public final class CommandMode {
             directUnitId = id;
             directCamera = new Marker(EntityType.MARKER, mc.level);
             directCameraYaw = mc.player.getYRot();
-            lastPlayerMouseYaw = mc.player.getYRot();
+            lastCameraMouseYaw = directCameraYaw;
+            directCameraPitch = 32.0F;
+            lastCameraMousePitch = directCameraPitch;
             mc.options.setCameraType(CameraType.FIRST_PERSON);
             mc.setCameraEntity(directCamera);
             firstPersonCommand = true;
@@ -1505,7 +1509,7 @@ public final class CommandMode {
         double z = mob.getZ() + Math.cos(yaw) * distance;
         directCamera.setPos(x, mob.getY() + 5.2D, z);
         directCamera.setYRot(directCameraYaw);
-        directCamera.setXRot(32.0F);
+        directCamera.setXRot(directCameraPitch);
         mc.setCameraEntity(directCamera);
     }
 
@@ -1542,11 +1546,15 @@ public final class CommandMode {
         mc.player.input.leftImpulse = 0.0F;
         mc.player.input.jumping = false;
         mc.player.setDeltaMovement(Vec3.ZERO);
-        float mouseYaw = mc.player.getYRot();
-        directCameraYaw += net.minecraft.util.Mth.wrapDegrees(mouseYaw - lastPlayerMouseYaw);
-        lastPlayerMouseYaw = mouseYaw;
-        mc.player.setYRot(directCameraYaw);
-        mc.player.setXRot(32.0F);
+        if (directCamera != null) {
+            float cameraYaw = directCamera.getYRot();
+            float cameraPitch = directCamera.getXRot();
+            directCameraYaw += net.minecraft.util.Mth.wrapDegrees(cameraYaw - lastCameraMouseYaw);
+            directCameraPitch = net.minecraft.util.Mth.clamp(directCameraPitch
+                    + net.minecraft.util.Mth.wrapDegrees(cameraPitch - lastCameraMousePitch), -5.0F, 65.0F);
+            lastCameraMouseYaw = cameraYaw;
+            lastCameraMousePitch = cameraPitch;
+        }
         updateDirectCamera(mc, mob);
         for (int slot = 0; slot < DIRECT_ABILITIES.length; slot++) {
             while (DIRECT_ABILITIES[slot].consumeClick()) {
