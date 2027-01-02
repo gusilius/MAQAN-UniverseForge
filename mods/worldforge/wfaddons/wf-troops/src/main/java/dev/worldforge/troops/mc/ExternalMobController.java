@@ -177,6 +177,12 @@ public final class ExternalMobController {
             double length = Math.hypot(input.x(), input.z());
             if (length < 0.05D) {
                 if (mob.getNavigation() != null) mob.getNavigation().stop();
+                if (mob instanceof TroopEntity troop) {
+                    troop.hasDest = false;
+                    troop.forced = null;
+                    troop.engage = TroopEntity.Engage.NONE;
+                    troop.hasEngageAnchor = false;
+                }
                 mob.setDeltaMovement(mob.getDeltaMovement().multiply(0.35D, 1.0D, 0.35D));
                 continue;
             }
@@ -1085,11 +1091,8 @@ public final class ExternalMobController {
         var data = mob.getPersistentData().getCompound(ROOT);
         // Direct-control leases are transient: after unload/reload the canonical
         // strategic order resumes, while the player's selection remains client-side.
-        if (data.getBoolean(DIRECT_CONTROL)) {
-            data.remove(DIRECT_CONTROL);
-            data.remove(DIRECT_CONTROL + "_owner");
-            mob.getPersistentData().put(ROOT, data);
-        }
+        mob.getPersistentData().remove(DIRECT_CONTROL);
+        mob.getPersistentData().remove(DIRECT_CONTROL + "_owner");
         String squadId = data.getString(SQUAD);
         String owner = data.getString(OWNER);
         Squads.Squad squad = TroopsMod.SQUADS.get(squadId);
