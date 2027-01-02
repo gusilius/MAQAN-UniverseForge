@@ -115,13 +115,23 @@ public final class ExternalMobController {
             try { targetRaw = player.serverLevel().getEntity(UUID.fromString(packet.target())); }
             catch (RuntimeException invalid) { targetRaw = null; }
             if (!(targetRaw instanceof LivingEntity target) || !target.isAlive() || target == mob
-                    || !mob.canAttack(target) || mob.isAlliedTo(target))
+                    || !mob.canAttack(target) || mob.isAlliedTo(target)
+                    || mob.distanceToSqr(target) > 64.0D * 64.0D || !mob.hasLineOfSight(target))
                 return ActionResult.fail("Цель атаки недоступна");
+            long attackNow = player.serverLevel().getGameTime();
+            if (attackNow < mob.getPersistentData().getLong("wf_troops_direct_attack_ready"))
+                return ActionResult.fail("Атака ещё восстанавливается");
             mob.setTarget(target);
             double aimDx = target.getX() - mob.getX(), aimDz = target.getZ() - mob.getZ();
             float aimYaw = (float) (Math.atan2(aimDz, aimDx) * (180.0D / Math.PI)) - 90.0F;
             mob.setYRot(aimYaw); mob.setYHeadRot(aimYaw); mob.yBodyRot = aimYaw;
             mob.getLookControl().setLookAt(target, 30.0F, 30.0F);
+            if (TaCZCompatibility.isGun(mob)) {
+                TaCZCompatibility.ShootResult firearm = TaCZCompatibility.shootAt(mob, target);
+                if (firearm != TaCZCompatibility.ShootResult.SUCCESS)
+                    return ActionResult.fail("TaCZ не выстрелил: проверьте боезапас, затвор и перезарядку");
+                mob.getPersistentData().putLong("wf_troops_direct_attack_ready", attackNow + 4L);
+            }
             BetterCombatMobAdapter.AttackResult combo = BetterCombatMobAdapter.attack(mob, target);
             if (combo.handled()) {
                 mob.getPersistentData().putLong("wf_troops_direct_attack_ready",
