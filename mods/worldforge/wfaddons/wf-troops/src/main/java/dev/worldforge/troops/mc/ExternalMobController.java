@@ -58,6 +58,140 @@ public final class ExternalMobController {
     private static final Map<UUID, AutonomousCombatGoal> AUTONOMOUS_GOALS = new ConcurrentHashMap<>();
     private static int activeCommandMovementGoals;
     private static int activeCommandTargetGoals;
+    private record DirectInput(UUID unitId, double x, double z, float yaw, long lastTick) {}
+    private static final Map<UUID, DirectInput> DIRECT_INPUTS = new ConcurrentHashMap<>();
+    private static final String DIRECT_CONTROL = "wf_troops_direct_control";
+
+    /** Server-authoritative takeover lease. It never edits the squad order or roster. */
+    static ActionResult directControl(ServerPlayer player, OrderPacket packet) {
+        if (player == null || packet == null || packet.action() != OrderPacket.DIRECT_CONTROL
+                || packet.ids().size() != 1) return ActionResult.fail("Неверный субъект прямого управления");
+        UUID unitId;
+        try { unitId = UUID.fromString(packet.ids().get(0)); }
+        catch (RuntimeException invalid) { return ActionResult.fail("Юнит не найден"); }
+        if (packet.kind() == OrderPacket.DIRECT_RELEASE) {
+            DirectInput current = DIRECT_INPUTS.get(player.getUUID());
+            if (current != null && current.unitId().equals(unitId)) {
+                DIRECT_INPUTS.remove(player.getUUID());
+                Entity entity = player.serverLevel().getEntity(unitId);
+                if (entity instanceof Mob mob) {
+                    mob.getPersistentData().remove(DIRECT_CONTROL);
+                    restore(mob);
+                }
+            }
+            return ActionResult.ok("Прямое управление завершено; приказы отряда восстановлены");
+        }
+        Entity raw = player.serverLevel().getEntity(unitId);
+        if (!(raw instanceof Mob mob) || !mob.isAlive() || mob.level() != player.serverLevel())
+            return ActionResult.fail("Юнит не загружен в текущем измерении");
+        boolean authorized = mob instanceof TroopEntity troop
+                ? player.getUUID().toString().equals(troop.ownerId())
+                : memberRef(player, mob) != null;
+        if (!authorized) return ActionResult.fail("Нет прав прямого управления этим юнитом");
+        if (mob.distanceToSqr(player) > 128.0D * 128.0D)
+            return ActionResult.fail("Юнит слишком далеко для передачи управления");
+        if (packet.kind() == OrderPacket.DIRECT_MOVE) {
+            DirectInput previous = DIRECT_INPUTS.get(player.getUUID());
+            if (previous != null && !previous.unitId().equals(unitId)) {
+                Entity old = player.serverLevel().getEntity(previous.unitId());
+                if (old instanceof Mob oldMob) {
+                    oldMob.getPersistentData().remove(DIRECT_CONTROL);
+                    restore(oldMob);
+                }
+            }
+            mob.getPersistentData().putUUID(DIRECT_CONTROL + "_owner", player.getUUID());
+            mob.getPersistentData().putBoolean(DIRECT_CONTROL, true);
+            DIRECT_INPUTS.put(player.getUUID(), new DirectInput(unitId, packet.x(), packet.z(),
+                    (float) packet.y(), player.serverLevel().getGameTime()));
+            return ActionResult.ok("Прямое управление юнитом активно");
+        }
+        if (packet.kind() == OrderPacket.DIRECT_ATTACK) {
+            Entity targetRaw;
+            try { targetRaw = player.serverLevel().getEntity(UUID.fromString(packet.target())); }
+            catch (RuntimeException invalid) { targetRaw = null; }
+            if (!(targetRaw instanceof LivingEntity target) || !target.isAlive() || target == mob
+                    || !mob.canAttack(target) || mob.isAlliedTo(target))
+                return ActionResult.fail("Цель атаки недоступна");
+            mob.setTarget(target);
+            mob.getLookControl().setLookAt(target, 30.0F, 30.0F);
+            return ActionResult.ok("Цель атаки назначена");
+        }
+        if (packet.kind() == OrderPacket.DIRECT_ABILITY) {
+            if (!net.minecraftforge.fml.ModList.get().isLoaded("wf_people"))
+                return ActionResult.fail("Система способностей недоступна");
+            Entity targetRaw = packet.target().isBlank() ? mob : null;
+            if (!packet.target().isBlank()) {
+                try { targetRaw = player.serverLevel().getEntity(UUID.fromString(packet.target())); }
+                catch (RuntimeException invalid) { targetRaw = null; }
+            }
+            if (!(targetRaw instanceof LivingEntity target) || !target.isAlive() || target.level() != mob.level())
+                return ActionResult.fail("Цель способности недоступна");
+            try {
+                Class<?> bridge = Class.forName("dev.worldforge.people.mc.ExternalAbilityBridge");
+                boolean cast = Boolean.TRUE.equals(bridge.getMethod("castAssigned", Mob.class,
+                        LivingEntity.class, int.class).invoke(null, mob, target, packet.arg()));
+                return cast ? ActionResult.ok("Способность применена")
+                        : ActionResult.fail("В этом слоте нет доступной назначенной способности");
+            } catch (ReflectiveOperationException | LinkageError failure) {
+                return ActionResult.fail("Исполнитель способности недоступен");
+            }
+        }
+        return ActionResult.fail("Неизвестное действие прямого управления");
+    }
+
+    /** Apply the latest short-lived input after strategic orders have been advanced. */
+    static void stepDirectControl(MinecraftServer server) {
+        if (server == null) return;
+        long now = server.overworld().getGameTime();
+        for (Map.Entry<UUID, DirectInput> entry : DIRECT_INPUTS.entrySet()) {
+            ServerPlayer player = server.getPlayerList().getPlayer(entry.getKey());
+            DirectInput input = entry.getValue();
+            if (player == null || !player.isAlive() || now - input.lastTick() > 8L) {
+                DIRECT_INPUTS.remove(entry.getKey(), input);
+                if (player != null) {
+                    Entity stale = player.serverLevel().getEntity(input.unitId());
+                    if (stale instanceof Mob mob) {
+                        mob.getPersistentData().remove(DIRECT_CONTROL);
+                        restore(mob);
+                    }
+                }
+                continue;
+            }
+            Entity raw = player.serverLevel().getEntity(input.unitId());
+            if (!(raw instanceof Mob mob) || !mob.isAlive()
+                    || !player.getUUID().equals(mob.getPersistentData().getUUID(DIRECT_CONTROL + "_owner"))) {
+                DIRECT_INPUTS.remove(entry.getKey(), input);
+                continue;
+            }
+            mob.setYRot(input.yaw());
+            mob.setYHeadRot(input.yaw());
+            mob.yBodyRot = input.yaw();
+            double length = Math.hypot(input.x(), input.z());
+            if (length < 0.05D) {
+                if (mob.getNavigation() != null) mob.getNavigation().stop();
+                mob.setDeltaMovement(mob.getDeltaMovement().multiply(0.35D, 1.0D, 0.35D));
+                continue;
+            }
+            double dx = input.x() / length, dz = input.z() / length;
+            double speed = Math.max(0.2D, mob.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED));
+            if (mob.getNavigation() != null) {
+                double tx = mob.getX() + dx * 2.5D, tz = mob.getZ() + dz * 2.5D;
+                mob.getNavigation().moveTo(tx, mob.getY(), tz, Math.max(0.8D, speed * 2.2D));
+            }
+        }
+    }
+
+    static void clearDirectControl(ServerPlayer player) {
+        if (player == null) return;
+        DirectInput input = DIRECT_INPUTS.remove(player.getUUID());
+        if (input == null) return;
+        Entity raw = player.serverLevel().getEntity(input.unitId());
+        if (raw instanceof Mob mob) {
+            mob.getPersistentData().remove(DIRECT_CONTROL);
+            restore(mob);
+        }
+    }
+
 
     static CommandGoalMetrics commandGoalMetrics() {
         return new CommandGoalMetrics(COMMAND_GOALS.size(), activeCommandMovementGoals, activeCommandTargetGoals);
@@ -1937,7 +2071,7 @@ public final class ExternalMobController {
 
         @Override public boolean canUse() {
             refreshGoalFlags();
-            return isControlled(mob) && order != null;
+            return isControlled(mob) && !mob.getPersistentData().getBoolean(DIRECT_CONTROL) && order != null;
         }
 
         @Override public boolean canContinueToUse() {
@@ -2372,7 +2506,7 @@ public final class ExternalMobController {
             }
         }
         @Override public boolean canUse() {
-            return isControlled(mob) && order != null && order.kind() == Squads.Kind.ATTACK;
+            return isControlled(mob) && !mob.getPersistentData().getBoolean(DIRECT_CONTROL) && order != null && order.kind() == Squads.Kind.ATTACK;
         }
         @Override public boolean canContinueToUse() {
             return isControlled(mob) && order != null && order.kind() == Squads.Kind.ATTACK;
