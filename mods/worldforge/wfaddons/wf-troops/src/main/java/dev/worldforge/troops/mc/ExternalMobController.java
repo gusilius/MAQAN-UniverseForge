@@ -104,9 +104,10 @@ public final class ExternalMobController {
             }
             mob.getPersistentData().putUUID(DIRECT_CONTROL + "_owner", player.getUUID());
             mob.getPersistentData().putBoolean(DIRECT_CONTROL, true);
+            UUID retainedTarget = previous != null && previous.unitId().equals(unitId)
+                    && Math.hypot(packet.x(), packet.z()) < 0.05D ? previous.attackTarget() : null;
             DIRECT_INPUTS.put(player.getUUID(), new DirectInput(unitId, packet.x(), packet.z(),
-                    (float) packet.y(), player.serverLevel().getGameTime(),
-                    previous != null && previous.unitId().equals(unitId) ? previous.attackTarget() : null));
+                    (float) packet.y(), player.serverLevel().getGameTime(), retainedTarget));
             return ActionResult.ok("Прямое управление юнитом активно");
         }
         if (packet.kind() == OrderPacket.DIRECT_ATTACK) {
