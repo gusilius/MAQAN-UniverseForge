@@ -58,7 +58,7 @@ public final class ExternalMobController {
     private static final Map<UUID, AutonomousCombatGoal> AUTONOMOUS_GOALS = new ConcurrentHashMap<>();
     private static int activeCommandMovementGoals;
     private static int activeCommandTargetGoals;
-    private record DirectInput(UUID unitId, double x, double z, float yaw, long lastTick, UUID attackTarget) {}
+    private record DirectInput(UUID unitId, double x, double z, float yaw, long lastTick, UUID attackTarget, int flags) {}
     private static final Map<UUID, DirectInput> DIRECT_INPUTS = new ConcurrentHashMap<>();
     private static final String DIRECT_CONTROL = "wf_troops_direct_control";
 
@@ -107,7 +107,7 @@ public final class ExternalMobController {
             UUID retainedTarget = previous != null && previous.unitId().equals(unitId)
                     && Math.hypot(packet.x(), packet.z()) < 0.05D ? previous.attackTarget() : null;
             DIRECT_INPUTS.put(player.getUUID(), new DirectInput(unitId, packet.x(), packet.z(),
-                    (float) packet.y(), player.serverLevel().getGameTime(), retainedTarget));
+                    (float) packet.y(), player.serverLevel().getGameTime(), retainedTarget, packet.arg()));
             return ActionResult.ok("Прямое управление юнитом активно");
         }
         if (packet.kind() == OrderPacket.DIRECT_ATTACK) {
@@ -122,7 +122,7 @@ public final class ExternalMobController {
             DirectInput current = DIRECT_INPUTS.get(player.getUUID());
             if (current != null && current.unitId().equals(unitId))
                 DIRECT_INPUTS.put(player.getUUID(), new DirectInput(unitId, current.x(), current.z(),
-                        current.yaw(), player.serverLevel().getGameTime(), target.getUUID()));
+                        current.yaw(), player.serverLevel().getGameTime(), target.getUUID(), current.flags()));
             if (mob instanceof TroopEntity troop) {
                 troop.forced = target.getUUID();
                 troop.engage = TroopEntity.Engage.FULL;
@@ -197,6 +197,10 @@ public final class ExternalMobController {
                 }
                 continue;
             }
+            int flags = input.flags();
+            if ((flags & OrderPacket.DIRECT_JUMP) != 0 && mob.onGround()) {
+                mob.jumpFromGround();
+            }
             double length = Math.hypot(input.x(), input.z());
             if (length < 0.05D) {
                 if (mob.getNavigation() != null) mob.getNavigation().stop();
@@ -207,13 +211,19 @@ public final class ExternalMobController {
                     troop.hasEngageAnchor = false;
                 }
                 mob.setDeltaMovement(mob.getDeltaMovement().multiply(0.35D, 1.0D, 0.35D));
+                if ((flags & OrderPacket.DIRECT_CROUCH) != 0) mob.setShiftKeyDown(true);
+                else mob.setShiftKeyDown(false);
                 continue;
             }
             double dx = input.x() / length, dz = input.z() / length;
+            double speedFactor = (flags & OrderPacket.DIRECT_SPRINT) != 0 ? 1.65D : 1.0D;
+            if ((flags & OrderPacket.DIRECT_CROUCH) != 0) speedFactor *= 0.45D;
+            if ((flags & OrderPacket.DIRECT_DODGE) != 0) speedFactor *= 2.1D;
+            mob.setShiftKeyDown((flags & OrderPacket.DIRECT_CROUCH) != 0);
             if (mob instanceof TroopEntity troop) {
                 troop.hasDest = true;
-                troop.destX = troop.getX() + dx * 3.0D;
-                troop.destZ = troop.getZ() + dz * 3.0D;
+                troop.destX = troop.getX() + dx * 3.0D * speedFactor;
+                troop.destZ = troop.getZ() + dz * 3.0D * speedFactor;
                 troop.destYaw = input.yaw();
                 troop.forced = null;
                 troop.engage = TroopEntity.Engage.NONE;
@@ -221,8 +231,8 @@ public final class ExternalMobController {
             } else {
                 double speed = Math.max(0.2D, mob.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED));
                 if (mob.getNavigation() != null) {
-                    double tx = mob.getX() + dx * 3.0D, tz = mob.getZ() + dz * 3.0D;
-                    mob.getNavigation().moveTo(tx, mob.getY(), tz, Math.max(0.8D, speed * 2.2D));
+                    double tx = mob.getX() + dx * 3.0D * speedFactor, tz = mob.getZ() + dz * 3.0D * speedFactor;
+                    mob.getNavigation().moveTo(tx, mob.getY(), tz, Math.max(0.8D, speed * 2.2D * speedFactor));
                 }
             }
         }
