@@ -118,7 +118,17 @@ public final class ExternalMobController {
                     || !mob.canAttack(target) || mob.isAlliedTo(target))
                 return ActionResult.fail("Цель атаки недоступна");
             mob.setTarget(target);
+            double aimDx = target.getX() - mob.getX(), aimDz = target.getZ() - mob.getZ();
+            float aimYaw = (float) (Math.atan2(aimDz, aimDx) * (180.0D / Math.PI)) - 90.0F;
+            mob.setYRot(aimYaw); mob.setYHeadRot(aimYaw); mob.yBodyRot = aimYaw;
             mob.getLookControl().setLookAt(target, 30.0F, 30.0F);
+            BetterCombatMobAdapter.AttackResult combo = BetterCombatMobAdapter.attack(mob, target);
+            if (combo.handled()) {
+                mob.getPersistentData().putLong("wf_troops_direct_attack_ready",
+                        player.serverLevel().getGameTime() + combo.cooldownTicks());
+                if (combo.hit() && !combo.animation().isBlank())
+                    playOptionalCombatAnimation(mob, combo.animation());
+            }
             DirectInput current = DIRECT_INPUTS.get(player.getUUID());
             if (current != null && current.unitId().equals(unitId))
                 DIRECT_INPUTS.put(player.getUUID(), new DirectInput(unitId, current.x(), current.z(),
@@ -238,6 +248,19 @@ public final class ExternalMobController {
             }
         }
         return ActionResult.fail("Неизвестное действие прямого управления");
+    }
+
+    private static void playOptionalCombatAnimation(Mob mob, String animationId) {
+        if (mob == null || animationId == null || animationId.isBlank()
+                || !net.minecraftforge.fml.ModList.get().isLoaded("epicfight")
+                || !net.minecraftforge.fml.ModList.get().isLoaded("wf_people")) return;
+        try {
+            Class<?> compatibility = Class.forName("dev.worldforge.people.mc.EpicFightCompatibility");
+            compatibility.getMethod("playHumanoidAnimation", Mob.class, String.class)
+                    .invoke(null, mob, animationId);
+        } catch (ReflectiveOperationException | LinkageError ignored) {
+            // Animation is optional; MAQAN's server-authoritative damage has already resolved.
+        }
     }
 
     /** Apply the latest short-lived input after strategic orders have been advanced. */
