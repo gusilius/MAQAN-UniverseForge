@@ -444,7 +444,13 @@ public final class ExternalMobController {
         String itemId = net.minecraftforge.registries.ForgeRegistries.ITEMS.getKey(mob.getMainHandItem().getItem()) == null
                 ? "" : net.minecraftforge.registries.ForgeRegistries.ITEMS.getKey(mob.getMainHandItem().getItem()).getPath();
         String weapon;
-        if (itemId.contains("bow") || itemId.contains("crossbow") || itemId.contains("gun")
+        if (TaCZCompatibility.isGun(mob)) {
+            String gunId = TaCZCompatibility.gunId(mob);
+            int ammo = TaCZCompatibility.ammo(mob);
+            weapon = "TaCZ " + (gunId.isBlank() ? "огнестрел" : gunId.substring(gunId.indexOf(':') + 1))
+                    + (ammo >= 0 ? " · " + ammo : "");
+            if (weapon.length() > 92) weapon = weapon.substring(0, 92);
+        } else if (itemId.contains("bow") || itemId.contains("crossbow") || itemId.contains("gun")
                 || itemId.contains("musket") || itemId.contains("rifle") || itemId.contains("pistol")) weapon = "Дальний бой";
         else if (itemId.contains("staff") || itemId.contains("wand") || itemId.contains("tome")) weapon = "Маг";
         else if (mob instanceof net.minecraft.world.entity.monster.RangedAttackMob) weapon = "Стрелок";
