@@ -2234,6 +2234,9 @@ public final class ExternalMobController {
         }
 
         @Override public void tick() {
+            // The direct-input lease owns movement/look until it expires or is released.
+            // Native navigation still advances; only the competing strategic goal pauses.
+            if (mob.getPersistentData().getBoolean(DIRECT_CONTROL)) return;
             Squads.Order active = order;
             sanitizeNativeDefensiveTarget(active);
             PathNavigation navigation = mob.getNavigation();
