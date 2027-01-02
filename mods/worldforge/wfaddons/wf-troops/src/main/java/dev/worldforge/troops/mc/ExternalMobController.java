@@ -1235,7 +1235,7 @@ public final class ExternalMobController {
         }
 
         @Override public boolean canUse() {
-            if (!mob.isAlive() || hasExplicitOrders(mob)
+            if (!mob.isAlive() || mob.getPersistentData().getBoolean(DIRECT_CONTROL) || hasExplicitOrders(mob)
                     || "passive".equals(profile(mob))) return false;
             boolean defensive = "defensive".equals(profile(mob));
             LivingEntity current = mob.getTarget();
@@ -2123,7 +2123,7 @@ public final class ExternalMobController {
 
         @Override public boolean canContinueToUse() {
             refreshGoalFlags();
-            return isControlled(mob) && order != null;
+            return isControlled(mob) && (mob.getPersistentData().getBoolean(DIRECT_CONTROL) || order != null);
         }
 
         @Override public void start() {
@@ -2557,7 +2557,7 @@ public final class ExternalMobController {
             return isControlled(mob) && !mob.getPersistentData().getBoolean(DIRECT_CONTROL) && order != null && order.kind() == Squads.Kind.ATTACK;
         }
         @Override public boolean canContinueToUse() {
-            return isControlled(mob) && order != null && order.kind() == Squads.Kind.ATTACK;
+            return isControlled(mob) && !mob.getPersistentData().getBoolean(DIRECT_CONTROL) && order != null && order.kind() == Squads.Kind.ATTACK;
         }
         private void clearOnlyCommandedTarget() {
             if (lastCommandedTarget != null && mob.getTarget() != null
