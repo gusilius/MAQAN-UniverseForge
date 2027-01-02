@@ -1561,6 +1561,46 @@ public final class CommandMode {
         directCombatState = packet;
     }
 
+    private static boolean directFirearmActive() {
+        if (directCombatState == null) return false;
+        String profile = directCombatState.weaponProfile();
+        return profile != null && (profile.toLowerCase(java.util.Locale.ROOT).contains("tacz")
+                || profile.toLowerCase(java.util.Locale.ROOT).contains("огнестрел")
+                || profile.toLowerCase(java.util.Locale.ROOT).contains("firearm"));
+    }
+
+    /**
+     * Isometric shooter aiming guide: a tether from the controlled unit's
+     * lower screen anchor to a precise centre reticle. The actual hit target
+     * remains Minecraft's camera ray result and is sent to the server by UUID.
+     */
+    private static void renderDirectFirearmReticle(net.minecraft.client.gui.GuiGraphics g, Minecraft mc) {
+        if (g == null || mc == null || mc.player == null || directUnitId == null
+                || active || !firstPersonCommand || !directFirearmActive()) return;
+        int cx = mc.getWindow().getGuiScaledWidth() / 2;
+        int cy = mc.getWindow().getGuiScaledHeight() / 2;
+        int startY = Math.min(mc.getWindow().getGuiScaledHeight() - 24, cy + 66);
+        int dy = startY - cy;
+        // Fine segmented guide line, intentionally subtle so it doesn't cover targets.
+        for (int y = cy + 8; y < startY; y += 7) {
+            int alpha = y < cy + 35 ? 0x665FE7FF : 0x443FC5E8;
+            g.fill(cx, y, cx + 1, Math.min(y + 4, startY), alpha);
+        }
+        boolean target = mc.hitResult instanceof EntityHitResult hit
+                && hit.getEntity() instanceof LivingEntity living
+                && !living.getUUID().equals(directUnitId);
+        int color = target ? 0xFFFF6655 : 0xFFE7F4FF;
+        // Four-part reticle with a central point; no full-screen darkening.
+        g.fill(cx - 1, cy - 9, cx + 2, cy - 3, color);
+        g.fill(cx - 1, cy + 3, cx + 2, cy + 9, color);
+        g.fill(cx - 9, cy - 1, cx - 3, cy + 2, color);
+        g.fill(cx + 3, cy - 1, cx + 9, cy + 2, color);
+        g.fill(cx - 1, cy - 1, cx + 2, cy + 2, target ? 0xFFFF4433 : 0xFF8BEAFF);
+        if (target) {
+            g.drawString(mc.font, "ЦЕЛЬ", cx + 13, cy - 4, 0xFFFF8A78, false);
+        }
+    }
+
     private static void renderDirectCombatHud(net.minecraft.client.gui.GuiGraphics graphics, Minecraft mc) {
         if (graphics == null || mc == null || mc.font == null || directUnitId == null
                 || directCombatState == null || !directUnitId.toString().equals(directCombatState.unitId())) return;
@@ -2130,8 +2170,11 @@ public final class CommandMode {
         @SubscribeEvent
         public void directCombatHud(RenderGuiOverlayEvent.Post e) {
             if (directUnitId == null || active || !firstPersonCommand) return;
-            if (e.getOverlay().id().equals(VanillaGuiOverlay.HOTBAR.id()))
-                renderDirectCombatHud(e.getGuiGraphics(), Minecraft.getInstance());
+            if (e.getOverlay().id().equals(VanillaGuiOverlay.HOTBAR.id())) {
+                Minecraft mc = Minecraft.getInstance();
+                renderDirectCombatHud(e.getGuiGraphics(), mc);
+                renderDirectFirearmReticle(e.getGuiGraphics(), mc);
+            }
         }
 
         @SubscribeEvent
