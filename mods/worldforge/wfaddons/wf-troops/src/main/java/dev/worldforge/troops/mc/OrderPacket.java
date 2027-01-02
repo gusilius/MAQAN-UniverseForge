@@ -14,9 +14,10 @@ public record OrderPacket(int action, List<String> ids, int kind, double x, doub
                           boolean queue, int arg, String requestId) {
     public static final int BODY_MOVE=0,BODY_ATTACK=1,BODY_CHOP=2,BODY_BUILD=3,BODY_STOP=4,
             BODY_HOLD=5,BODY_ATTACK_MOVE=6,BODY_FOLLOW=7,BODY_PATROL=8,BODY_GUARD=9;
-    public static final int DIRECT_MOVE=0,DIRECT_ATTACK=1,DIRECT_ABILITY=2,DIRECT_RELEASE=3;
+    public static final int DIRECT_MOVE=0,DIRECT_ATTACK=1,DIRECT_ABILITY=2,DIRECT_RELEASE=3,
+            DIRECT_HEAVY=4,DIRECT_RANGED=5,DIRECT_PARRY=6,DIRECT_INTERACT=7;
     /** Bit flags carried by DIRECT_MOVE.arg; jump is a one-shot pulse, other flags are held state. */
-    public static final int DIRECT_SPRINT=1,DIRECT_JUMP=2,DIRECT_DODGE=4,DIRECT_CROUCH=8,DIRECT_MOVE_FLAGS=15;
+    public static final int DIRECT_SPRINT=1,DIRECT_JUMP=2,DIRECT_DODGE=4,DIRECT_CROUCH=8,DIRECT_BLOCK=16,DIRECT_MOVE_FLAGS=31;
     public static final int ORDER=0,FORMATION=1,STANCE=2,WORK=3,RELEASE=4,GROUP=5,BUILD_LIST=6,BUILD=7,WORK_STOP=8,WORK_HOLD=9,APPOINT=10,WORK_FOLLOW=11,WORK_AREA=12,PLAYER_BODY=13,NPC_TASK=14,SPLIT=15,SQUAD_SELECT=16,SQUAD_LIST=17,SQUAD_ORDER=18,CAMPAIGN_BATTLE_LIST=19,CAMPAIGN_BATTLE_CHOOSE=20,CAMPAIGN_PRISONER_LIST=21,CAMPAIGN_PRISONER_RELEASE=22,CAMPAIGN_FORT_LIST=23,CAMPAIGN_FORT_GARRISON=24,CAMPAIGN_FORT_CREATE=25,CAMPAIGN_FORT_NEARBY_SUPPORT=26,MOB_PROFILE=27,HIERARCHY_ORDER=28,CONSTRUCTION_SITE=29,HEAL_ASSIGN=30,DIRECT_CONTROL=31;
 
     /** Source-compatible constructors: legacy orders leave altitude unspecified. */
@@ -60,14 +61,15 @@ public record OrderPacket(int action, List<String> ids, int kind, double x, doub
         for(String id:ids)if(id==null||id.isBlank()||id.length()>40||!unique.add(id))return false;
         if(action<ORDER||action>DIRECT_CONTROL)return false;
         if(action==DIRECT_CONTROL) {
-            if(ids.size()!=1||kind<DIRECT_MOVE||kind>DIRECT_RELEASE||arg<0||arg>(kind==DIRECT_MOVE?DIRECT_MOVE_FLAGS:3)||queue
+            if(ids.size()!=1||kind<DIRECT_MOVE||kind>DIRECT_INTERACT||arg<0||arg>(kind==DIRECT_MOVE?DIRECT_MOVE_FLAGS:3)||queue
                     ||!Double.isFinite(x)||!Double.isFinite(y)||!Double.isFinite(z)
                     ||Math.abs(x)>1.0D||Math.abs(z)>1.0D||Math.abs(y)>360.0D)return false;
             if(kind!=DIRECT_MOVE&&kind!=DIRECT_ABILITY&&arg!=0)return false;
             try{UUID.fromString(ids.get(0));}catch(RuntimeException invalid){return false;}
-            if(kind==DIRECT_ATTACK){try{UUID.fromString(target);}catch(RuntimeException invalid){return false;}}
+            if(kind==DIRECT_ATTACK||kind==DIRECT_HEAVY||kind==DIRECT_RANGED){try{UUID.fromString(target);}catch(RuntimeException invalid){return false;}}
             if(kind==DIRECT_ABILITY&&!target.isEmpty()){try{UUID.fromString(target);}catch(RuntimeException invalid){return false;}}
-            if((kind==DIRECT_MOVE||kind==DIRECT_RELEASE)&&!target.isEmpty())return false;
+            if((kind==DIRECT_MOVE||kind==DIRECT_RELEASE||kind==DIRECT_PARRY)&&!target.isEmpty())return false;
+            if(kind==DIRECT_INTERACT&&!target.matches("-?[0-9]{1,8},-?[0-9]{1,5},-?[0-9]{1,8}"))return false;
             return true;
         }
         if(action==HEAL_ASSIGN){
