@@ -87,6 +87,16 @@ public final class CommandMode {
     static final KeyMapping CAMPAIGN_MANAGEMENT = new KeyMapping("key.wf_troops.campaign_management", GLFW.GLFW_KEY_F6, "key.categories.wf_troops");
     static boolean firstPersonCommand;
     static boolean active;
+    private static java.util.UUID directUnitId;
+    private static Marker directCamera;
+    private static float directCameraYaw;
+    private static long lastDirectInputTick;
+    private static final KeyMapping[] DIRECT_ABILITIES = {
+            new KeyMapping("key.wf_troops.direct_ability_1", GLFW.GLFW_KEY_1, "key.categories.wf_troops"),
+            new KeyMapping("key.wf_troops.direct_ability_2", GLFW.GLFW_KEY_2, "key.categories.wf_troops"),
+            new KeyMapping("key.wf_troops.direct_ability_3", GLFW.GLFW_KEY_3, "key.categories.wf_troops"),
+            new KeyMapping("key.wf_troops.direct_ability_4", GLFW.GLFW_KEY_4, "key.categories.wf_troops")
+    };
     private static boolean playerBodyParticipating = true;
     private static boolean playerBodyOrderIssued;
     private static boolean manualTakeoverLatched;
@@ -595,6 +605,7 @@ public final class CommandMode {
     public static void keys(RegisterKeyMappingsEvent e) {
         e.register(TOGGLE);
         e.register(CONTROL_SUBJECT);
+        for (KeyMapping ability : DIRECT_ABILITIES) e.register(ability);
         e.register(MODE_CYCLE);
         e.register(PLAYER_BODY_TOGGLE);
         e.register(RADIAL_COMMAND);
@@ -1436,9 +1447,114 @@ public final class CommandMode {
         if (ModList.get().isLoaded("wf_settle")) mc.player.connection.sendCommand("wfsettle view hud");
     }
 
+    private static boolean enterSelectedUnit(Minecraft mc) {
+        if (mc == null || mc.player == null || mc.level == null) return false;
+        for (String raw : selected()) {
+            java.util.UUID id;
+            try { id = java.util.UUID.fromString(raw); } catch (RuntimeException invalid) { continue; }
+            net.minecraft.world.entity.Entity entity = entityByUuid(mc, raw);
+            if (!(entity instanceof Mob mob) || !mob.isAlive() || mob == mc.player) continue;
+            directUnitId = id;
+            directCamera = new Marker(EntityType.MARKER, mc.level);
+            directCameraYaw = mc.player.getYRot();
+            mc.options.setCameraType(CameraType.THIRD_PERSON_BACK);
+            mc.setCameraEntity(directCamera);
+            firstPersonCommand = true;
+            active = false;
+            updateDirectCamera(mc, mob);
+            mc.player.displayClientMessage(Component.literal(
+                    "Прямое управление юнитом: WASD · мышь — обзор/атака · ЛКМ — атака цели · 1–4 — способности · V — вернуться к армии"), false);
+            sendDirect(new OrderPacket(OrderPacket.DIRECT_CONTROL, List.of(id.toString()),
+                    OrderPacket.DIRECT_MOVE, 0, 0, 0, "", false, 0));
+            return true;
+        }
+        return false;
+    }
+
+    private static void updateDirectCamera(Minecraft mc, Mob mob) {
+        if (mc == null || mob == null || directCamera == null) return;
+        double yaw = Math.toRadians(directCameraYaw);
+        double distance = 7.5D;
+        double x = mob.getX() - Math.sin(yaw) * distance;
+        double z = mob.getZ() + Math.cos(yaw) * distance;
+        directCamera.setPos(x, mob.getY() + 5.2D, z);
+        directCamera.setYRot(directCameraYaw);
+        directCamera.setXRot(32.0F);
+    }
+
+    private static void leaveDirectUnit(Minecraft mc, boolean returnToRts) {
+        if (directUnitId == null) return;
+        String id = directUnitId.toString();
+        sendDirect(new OrderPacket(OrderPacket.DIRECT_CONTROL, List.of(id),
+                OrderPacket.DIRECT_RELEASE, 0, 0, 0, "", false, 0));
+        directUnitId = null;
+        directCamera = null;
+        if (mc != null && mc.player != null) mc.setCameraEntity(mc.player);
+        if (returnToRts && mc != null && mc.player != null) {
+            firstPersonCommand = false;
+            enter(mc);
+        } else if (mc != null && mc.player != null) {
+            firstPersonCommand = true;
+            mc.options.setCameraType(prevCamera);
+        }
+    }
+
+    private static void tickDirectUnit(Minecraft mc) {
+        if (directUnitId == null || mc == null || mc.player == null || mc.level == null) return;
+        net.minecraft.world.entity.Entity raw = mc.level.getEntity(directUnitId);
+        if (!(raw instanceof Mob mob) || !mob.isAlive()) {
+            leaveDirectUnit(mc, false);
+            mc.player.displayClientMessage(Component.literal("Прямое управление завершено: юнит недоступен"), true);
+            return;
+        }
+        // Keep the player's physical body stationary; the controlled Mob receives the input packet.
+        mc.player.input.forwardImpulse = 0.0F;
+        mc.player.input.leftImpulse = 0.0F;
+        mc.player.input.jumping = false;
+        mc.player.setDeltaMovement(Vec3.ZERO);
+        directCameraYaw = mc.player.getYRot();
+        updateDirectCamera(mc, mob);
+        for (int slot = 0; slot < DIRECT_ABILITIES.length; slot++) {
+            while (DIRECT_ABILITIES[slot].consumeClick()) {
+                HitResult hit = mc.hitResult;
+                String target = hit instanceof EntityHitResult entityHit
+                        && entityHit.getEntity() instanceof LivingEntity living
+                        ? living.getUUID().toString() : "";
+                sendDirect(new OrderPacket(OrderPacket.DIRECT_CONTROL, List.of(directUnitId.toString()),
+                        OrderPacket.DIRECT_ABILITY, 0, 0, 0, target, false, slot));
+            }
+        }
+        long tick = mc.level.getGameTime();
+        if (tick - lastDirectInputTick < 2L) return;
+        lastDirectInputTick = tick;
+        double forward = (mc.options.keyUp.isDown() ? 1.0D : 0.0D)
+                - (mc.options.keyDown.isDown() ? 1.0D : 0.0D);
+        double strafe = (mc.options.keyLeft.isDown() ? 1.0D : 0.0D)
+                - (mc.options.keyRight.isDown() ? 1.0D : 0.0D);
+        double radians = Math.toRadians(directCameraYaw);
+        double x = -Math.sin(radians) * forward - Math.cos(radians) * strafe;
+        double z = Math.cos(radians) * forward - Math.sin(radians) * strafe;
+        double length = Math.hypot(x, z);
+        if (length > 1.0D) { x /= length; z /= length; }
+        sendDirect(new OrderPacket(OrderPacket.DIRECT_CONTROL, List.of(directUnitId.toString()),
+                OrderPacket.DIRECT_MOVE, x, 0, z, "", false, 0));
+    }
+
     /** Leave the RTS camera and return control to the player's body without discarding the current selection. */
     static void enterBodyCommand(Minecraft mc) {
         if (!active || mc == null || mc.player == null) return;
+        if (!selected().contains(mc.player.getUUID().toString()) && enterSelectedUnit(mc)) {
+            CommandScreen hosted = hostedCommandView;
+            boolean inShell = isHostedCommandViewActive(mc);
+            hostedCommandView = null;
+            if (inShell && hosted != null) {
+                try {
+                    Class<?> shell = Class.forName("dev.maqan.platform.client.PlatformShellScreen");
+                    shell.getMethod("closeEmbeddedProviderView", Screen.class).invoke(null, hosted);
+                } catch (ReflectiveOperationException | LinkageError ignored) { }
+            } else if (mc.screen instanceof CommandScreen) mc.setScreen(null);
+            return;
+        }
         persistCamera(mc);
         lastView = RIG.view;
         active = false; // Set first: removing the hosted view calls removed() synchronously.
@@ -1918,6 +2034,7 @@ public final class CommandMode {
                 return;
             }
             publishWorkspaceSelection(mc);
+            if (directUnitId != null) tickDirectUnit(mc);
             takeBackPlayerBodyControl(mc);
             while (CAMPAIGN_MANAGEMENT.consumeClick()) {
                 if (mc.screen == null || mc.screen instanceof CommandScreen)
@@ -1948,13 +2065,24 @@ public final class CommandMode {
             while (CONTROL_SUBJECT.consumeClick()) {
                 if (mc.screen != null && !isPlatformWorkspace(mc.screen)) continue;
                 if (active) {
-                    String playerId = mc.player.getUUID().toString();
-                    if (selected().contains(playerId)) {
+                    if (selected().contains(mc.player.getUUID().toString())) {
                         enterBodyCommand(mc);
-                    } else {
+                    } else if (!enterSelectedUnit(mc)) {
                         mc.player.displayClientMessage(Component.literal(
-                                "Для прямого управления собой сначала добавьте своё тело в выделение клавишей P или выберите его в RTS"), true);
+                                "Выберите доступного вам юнита или своё тело в RTS"), true);
+                    } else {
+                        CommandScreen hosted = hostedCommandView;
+                        boolean inShell = isHostedCommandViewActive(mc);
+                        hostedCommandView = null;
+                        if (inShell && hosted != null) {
+                            try {
+                                Class<?> shell = Class.forName("dev.maqan.platform.client.PlatformShellScreen");
+                                shell.getMethod("closeEmbeddedProviderView", Screen.class).invoke(null, hosted);
+                            } catch (ReflectiveOperationException | LinkageError ignored) { }
+                        } else if (mc.screen instanceof CommandScreen) mc.setScreen(null);
                     }
+                } else if (directUnitId != null) {
+                    leaveDirectUnit(mc, true);
                 } else if (firstPersonCommand) {
                     enter(mc);
                 } else if (mc.screen == null) {
