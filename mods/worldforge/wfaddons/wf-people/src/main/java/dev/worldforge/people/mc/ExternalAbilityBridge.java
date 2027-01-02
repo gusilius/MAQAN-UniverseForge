@@ -116,6 +116,34 @@ public final class ExternalAbilityBridge {
                 .orElse(false);
     }
 
+
+    /** Execute one assigned hotbar slot through the already registered optional-mod ability adapter. */
+    public static boolean castAssigned(Mob caster, LivingEntity target, int slot) {
+        if (caster == null || target == null || caster.level().isClientSide
+                || target.level() != caster.level() || !caster.isAlive() || !target.isAlive()
+                || slot < 0 || slot >= 4) return false;
+        installBuiltins();
+        String primary = caster.getPersistentData().getString("wf_people_external_abilities");
+        String fallback = caster.getPersistentData().getString("wf_people_character_abilities");
+        List<String> assigned = assignedIds(primary, fallback);
+        if (slot >= assigned.size()) return false;
+        String id = assigned.get(slot);
+        int separator = id.indexOf(':');
+        if (separator <= 0) return false;
+        Adapter adapter = ADAPTERS.get(id.substring(0, separator));
+        if (adapter == null || !adapter.isAvailable()) return false;
+        try {
+            if (adapter.isBusy(caster)) return false;
+            boolean started = adapter.tick(caster, target, id);
+            if (started && adapter.isBusy(caster)) ACTIVE_CASTS.add(caster.getUUID());
+            return started;
+        } catch (RuntimeException failure) {
+            LOGGER.log(System.Logger.Level.WARNING, "Direct ability {0} failed for {1}: {2}",
+                    id, caster.getUUID(), failure.toString());
+            return false;
+        }
+    }
+
     public static List<Ability> discover() {
         installBuiltins();
         List<Ability> result = new ArrayList<>();
