@@ -840,7 +840,7 @@ public final class CommandMode {
                         && directHit.getType() != HitResult.Type.MISS) {
                     Vec3 point = directHit.getLocation();
                     sendDirect(new OrderPacket(OrderPacket.DIRECT_CONTROL, List.of(directUnitId.toString()),
-                            OrderPacket.DIRECT_FIRE_POINT, point.x, point.y, point.z, "", false, 0));
+                            OrderPacket.DIRECT_FIRE_POINT, point.x, point.y, point.z, "", false, directPointAimMode ? 0 : 1));
                 } else if (directHit instanceof EntityHitResult entityHit
                         && entityHit.getEntity() instanceof LivingEntity target
                         && target.isAlive() && !target.getUUID().equals(directUnitId)) {
