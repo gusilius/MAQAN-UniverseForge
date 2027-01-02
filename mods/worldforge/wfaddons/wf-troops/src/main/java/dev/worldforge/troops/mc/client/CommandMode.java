@@ -1480,7 +1480,7 @@ public final class CommandMode {
             java.util.UUID id;
             try { id = java.util.UUID.fromString(raw); } catch (RuntimeException invalid) { continue; }
             net.minecraft.world.entity.Entity entity = entityByUuid(mc, raw);
-            if (!(entity instanceof Mob mob) || !mob.isAlive() || mob == mc.player) continue;
+            if (!(entity instanceof Mob mob) || !mob.isAlive()) continue;
             directUnitId = id;
             directCamera = new Marker(EntityType.MARKER, mc.level);
             directCameraYaw = mc.player.getYRot();
@@ -1535,7 +1535,7 @@ public final class CommandMode {
 
     private static void tickDirectUnit(Minecraft mc) {
         if (directUnitId == null || mc == null || mc.player == null || mc.level == null) return;
-        net.minecraft.world.entity.Entity raw = mc.level.getEntity(directUnitId);
+        net.minecraft.world.entity.Entity raw = entityByUuid(mc, directUnitId.toString());
         if (!(raw instanceof Mob mob) || !mob.isAlive()) {
             leaveDirectUnit(mc, false);
             mc.player.displayClientMessage(Component.literal("Прямое управление завершено: юнит недоступен"), true);
