@@ -63,6 +63,37 @@ final class TaCZCompatibility {
         }
     }
 
+    static ShootResult shootAtPoint(Mob shooter, net.minecraft.world.phys.Vec3 point) {
+        if (!available()) return ShootResult.NOT_INSTALLED;
+        if (shooter == null || point == null || !shooter.isAlive()
+                || shooter.level().isClientSide || !Double.isFinite(point.x) || !Double.isFinite(point.y) || !Double.isFinite(point.z)) return ShootResult.REJECTED;
+        if (!isGun(shooter)) return ShootResult.NOT_GUN;
+        Object operator = operator(shooter);
+        if (operator == null) return ShootResult.API_UNAVAILABLE;
+        try {
+            prepare(shooter, operator);
+            net.minecraft.world.phys.Vec3 origin = muzzlePosition(shooter);
+            net.minecraft.world.phys.Vec3 delta = point.subtract(origin);
+            if (delta.lengthSqr() < 0.01D) return ShootResult.REJECTED;
+            double horizontal = Math.sqrt(delta.x * delta.x + delta.z * delta.z);
+            float yaw = (float) (Math.atan2(delta.z, delta.x) * (180.0D / Math.PI)) - 90.0F;
+            float pitch = (float) (-Math.atan2(delta.y, horizontal) * (180.0D / Math.PI));
+            Method shoot = operator.getClass().getMethod("shoot", Supplier.class, Supplier.class);
+            Object result = shoot.invoke(operator, (Supplier<Float>) () -> pitch, (Supplier<Float>) () -> yaw);
+            return result != null && "SUCCESS".equals(String.valueOf(result))
+                    ? ShootResult.SUCCESS : ShootResult.REJECTED;
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException failure) {
+            LOGGER.log(System.Logger.Level.DEBUG, "TaCZ point shot API unavailable: {0}", failure.toString());
+            return ShootResult.API_UNAVAILABLE;
+        }
+    }
+
+    static net.minecraft.world.phys.Vec3 muzzlePosition(Mob mob) {
+        // Entity eye height is the stable vanilla fallback; optional weapon-specific muzzle
+        // transforms are applied by TaCZ's own shooting implementation.
+        return mob.getEyePosition();
+    }
+
     static boolean reload(Mob mob) {
         Object operator = operator(mob);
         if (operator == null || !isGun(mob)) return false;
