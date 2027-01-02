@@ -128,6 +128,40 @@ public final class ExternalAbilityBridge {
         List<String> assigned = assignedIds(primary, fallback);
         if (slot >= assigned.size()) return false;
         String id = assigned.get(slot);
+        long now = caster.level().getGameTime();
+        String cooldownKey = "wf_people_direct_ability_" + slot + "_ready";
+        if (now < caster.getPersistentData().getLong(cooldownKey)) return false;
+        // Built-in MAQAN abilities use the same learned Character ability IDs and
+        // attributes as passive progression; direct control adds their active action.
+        switch (id) {
+            case "power_strike", "martial_mastery" -> {
+                if (target == caster || !caster.canAttack(target) || caster.isAlliedTo(target)
+                        || !caster.hasLineOfSight(target)
+                        || caster.distanceToSqr(target) > 16.0D) return false;
+                if (!caster.doHurtTarget(target)) return false;
+                caster.getPersistentData().putLong(cooldownKey, now + 40L);
+                return true;
+            }
+            case "iron_skin", "shield_training" -> {
+                caster.addEffect(new net.minecraft.world.effect.MobEffectInstance(
+                        net.minecraft.world.effect.MobEffects.DAMAGE_RESISTANCE, 100, 0));
+                caster.getPersistentData().putLong(cooldownKey, now + 200L);
+                return true;
+            }
+            case "swift", "fleet_footed" -> {
+                caster.addEffect(new net.minecraft.world.effect.MobEffectInstance(
+                        net.minecraft.world.effect.MobEffects.MOVEMENT_SPEED, 120, 0));
+                caster.getPersistentData().putLong(cooldownKey, now + 240L);
+                return true;
+            }
+            case "vitality", "toughness" -> {
+                if (caster.getHealth() >= caster.getMaxHealth()) return false;
+                caster.heal(Math.max(1.0F, caster.getMaxHealth() * 0.25F));
+                caster.getPersistentData().putLong(cooldownKey, now + 400L);
+                return true;
+            }
+            default -> { }
+        }
         int separator = id.indexOf(':');
         if (separator <= 0) return false;
         Adapter adapter = ADAPTERS.get(id.substring(0, separator));
