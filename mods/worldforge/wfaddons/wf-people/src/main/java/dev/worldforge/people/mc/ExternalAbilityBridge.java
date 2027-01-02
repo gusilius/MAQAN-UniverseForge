@@ -131,6 +131,14 @@ public final class ExternalAbilityBridge {
         long now = caster.level().getGameTime();
         String cooldownKey = "wf_people_direct_ability_" + slot + "_ready";
         if (now < caster.getPersistentData().getLong(cooldownKey)) return false;
+        boolean magical = id.indexOf(':') > 0 || CharacterAbilityCatalog.find(id)
+                .map(definition -> definition.category() == CharacterAbilityCatalog.Category.MAGIC)
+                .orElse(false);
+        double manaCost = magical ? 20.0D : 0.0D;
+        double mana = caster.getPersistentData().contains("wf_people_mana")
+                ? caster.getPersistentData().getDouble("wf_people_mana") : 0.0D;
+        if (magical && (!caster.getPersistentData().contains("wf_people_mana_max") || mana < manaCost))
+            return false;
         // Built-in MAQAN abilities use the same learned Character ability IDs and
         // attributes as passive progression; direct control adds their active action.
         switch (id) {
@@ -139,24 +147,28 @@ public final class ExternalAbilityBridge {
                         || !caster.hasLineOfSight(target)
                         || caster.distanceToSqr(target) > 16.0D) return false;
                 if (!caster.doHurtTarget(target)) return false;
+                consumeAbilityMana(caster, manaCost, mana);
                 caster.getPersistentData().putLong(cooldownKey, now + 40L);
                 return true;
             }
             case "iron_skin", "shield_training" -> {
                 caster.addEffect(new net.minecraft.world.effect.MobEffectInstance(
                         net.minecraft.world.effect.MobEffects.DAMAGE_RESISTANCE, 100, 0));
+                consumeAbilityMana(caster, manaCost, mana);
                 caster.getPersistentData().putLong(cooldownKey, now + 200L);
                 return true;
             }
             case "swift", "fleet_footed" -> {
                 caster.addEffect(new net.minecraft.world.effect.MobEffectInstance(
                         net.minecraft.world.effect.MobEffects.MOVEMENT_SPEED, 120, 0));
+                consumeAbilityMana(caster, manaCost, mana);
                 caster.getPersistentData().putLong(cooldownKey, now + 240L);
                 return true;
             }
             case "vitality", "toughness" -> {
                 if (caster.getHealth() >= caster.getMaxHealth()) return false;
                 caster.heal(Math.max(1.0F, caster.getMaxHealth() * 0.25F));
+                consumeAbilityMana(caster, manaCost, mana);
                 caster.getPersistentData().putLong(cooldownKey, now + 400L);
                 return true;
             }
@@ -169,6 +181,7 @@ public final class ExternalAbilityBridge {
         try {
             if (adapter.isBusy(caster)) return false;
             boolean started = adapter.tick(caster, target, id);
+            if (started) consumeAbilityMana(caster, manaCost, mana);
             if (started && adapter.isBusy(caster)) ACTIVE_CASTS.add(caster.getUUID());
             return started;
         } catch (RuntimeException failure) {
@@ -176,6 +189,11 @@ public final class ExternalAbilityBridge {
                     id, caster.getUUID(), failure.toString());
             return false;
         }
+    }
+
+    private static void consumeAbilityMana(Mob caster, double cost, double current) {
+        if (caster == null || cost <= 0.0D) return;
+        caster.getPersistentData().putDouble("wf_people_mana", Math.max(0.0D, current - cost));
     }
 
     public static List<Ability> discover() {
