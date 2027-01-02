@@ -142,11 +142,12 @@ public final class ExternalMobController {
         }
         if (packet.kind() == OrderPacket.DIRECT_HEAVY) {
             long now = player.serverLevel().getGameTime();
-            float stamina = mob.getPersistentData().contains("wf_troops_direct_stamina")
-                    ? mob.getPersistentData().getFloat("wf_troops_direct_stamina") : 100.0F;
+            double stamina = dataValue(mob, "wf_people_stamina",
+                    mob.getPersistentData().contains("wf_troops_direct_stamina")
+                            ? mob.getPersistentData().getFloat("wf_troops_direct_stamina") : 100.0D);
             boolean counter = mob.getPersistentData().getBoolean("wf_troops_direct_counter_ready")
                     && now <= mob.getPersistentData().getLong("wf_troops_direct_counter_until");
-            if (stamina < (counter ? 15.0F : 35.0F)
+            if (stamina < (counter ? 15.0D : 35.0D)
                     || (!counter && now < mob.getPersistentData().getLong("wf_troops_direct_stamina_ready")))
                 return ActionResult.fail("Недостаточно выносливости для тяжёлой атаки");
             if (mob.getMainHandItem().isEmpty()) return ActionResult.fail("Для тяжёлой атаки нужно оружие");
@@ -157,7 +158,8 @@ public final class ExternalMobController {
                     || !mob.canAttack(target) || mob.isAlliedTo(target)
                     || mob.distanceToSqr(target) > 25.0D || !mob.hasLineOfSight(target))
                 return ActionResult.fail("Цель тяжёлой атаки недоступна");
-            mob.getPersistentData().putFloat("wf_troops_direct_stamina", stamina - (counter ? 15.0F : 35.0F));
+            mob.getPersistentData().putFloat("wf_troops_direct_stamina", (float) (stamina - (counter ? 15.0D : 35.0D)));
+            mob.getPersistentData().putDouble("wf_people_stamina", stamina - (counter ? 15.0D : 35.0D));
             mob.getPersistentData().putBoolean("wf_troops_direct_counter_ready", false);
             mob.getPersistentData().putLong("wf_troops_direct_stamina_ready", now + 100L);
             mob.getPersistentData().putLong("wf_troops_direct_heavy_until", now + 8L);
