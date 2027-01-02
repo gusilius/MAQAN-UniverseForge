@@ -94,6 +94,7 @@ public final class CommandMode {
     private static float lastPlayerMouseYaw;
     private static float lastPlayerMousePitch;
     private static long lastDirectInputTick;
+    private static dev.worldforge.troops.mc.DirectCombatStatePacket directCombatState;
     private static final KeyMapping[] DIRECT_ABILITIES = {
             new KeyMapping("key.wf_troops.direct_ability_1", GLFW.GLFW_KEY_1, "key.categories.wf_troops"),
             new KeyMapping("key.wf_troops.direct_ability_2", GLFW.GLFW_KEY_2, "key.categories.wf_troops"),
@@ -1533,6 +1534,7 @@ public final class CommandMode {
         sendDirect(new OrderPacket(OrderPacket.DIRECT_CONTROL, List.of(id),
                 OrderPacket.DIRECT_RELEASE, 0, 0, 0, "", false, 0));
         directUnitId = null;
+        directCombatState = null;
         directCamera = null;
         if (mc != null && mc.player != null) {
             mc.setCameraEntity(mc.player);
@@ -1544,6 +1546,63 @@ public final class CommandMode {
         } else if (mc != null && mc.player != null) {
             firstPersonCommand = true;
             mc.options.setCameraType(prevCamera);
+        }
+    }
+
+    /** Accept only the currently controlled unit's server-authored combat snapshot. */
+    public static void acceptDirectCombatState(dev.worldforge.troops.mc.DirectCombatStatePacket packet) {
+        if (packet == null || directUnitId == null || !directUnitId.toString().equals(packet.unitId())) return;
+        directCombatState = packet;
+    }
+
+    private static void renderDirectCombatHud(net.minecraft.client.gui.GuiGraphics graphics, Minecraft mc) {
+        if (graphics == null || mc == null || mc.font == null || directUnitId == null
+                || directCombatState == null || !directUnitId.toString().equals(directCombatState.unitId())) return;
+        int width = mc.getWindow().getGuiScaledWidth();
+        int height = mc.getWindow().getGuiScaledHeight();
+        int panelW = 184, panelH = 58;
+        int x = 10, y = height - 24 - panelH;
+        graphics.fill(x, y, x + panelW, y + panelH, 0xB9000000);
+        graphics.fill(x, y, x + panelW, y + 2, 0xFFB88A45);
+        var state = directCombatState;
+        String profile = state.controlProfile() + " · " + state.weaponProfile();
+        graphics.drawString(mc.font, profile, x + 7, y + 5, 0xFFE8D5A8, false);
+        int barX = x + 7, barW = 112, barH = 5;
+        int healthY = y + 19;
+        graphics.drawString(mc.font, "HP", barX, healthY - 1, 0xFFFF7777, false);
+        graphics.fill(barX + 19, healthY + 1, barX + 19 + barW, healthY + 1 + barH, 0xFF3C2424);
+        graphics.fill(barX + 19, healthY + 1,
+                barX + 19 + (int)(barW * Math.max(0.0F, Math.min(1.0F, state.health() / state.maxHealth()))),
+                healthY + 1 + barH, 0xFFCF4F4F);
+        int staminaY = y + 31;
+        graphics.drawString(mc.font, "ST", barX, staminaY - 1, 0xFFFFD36A, false);
+        graphics.fill(barX + 19, staminaY + 1, barX + 19 + barW, staminaY + 1 + barH, 0xFF39301D);
+        if (state.maxStamina() > 0)
+            graphics.fill(barX + 19, staminaY + 1,
+                    barX + 19 + (int)(barW * Math.max(0.0D, Math.min(1.0D, state.stamina() / state.maxStamina()))),
+                    staminaY + 1 + barH, 0xFFE2B84D);
+        int manaY = y + 43;
+        graphics.drawString(mc.font, "MP", barX, manaY - 1, 0xFF78AFFF, false);
+        graphics.fill(barX + 19, manaY + 1, barX + 19 + barW, manaY + 1 + barH, 0xFF202B42);
+        if (state.maxMana() > 0)
+            graphics.fill(barX + 19, manaY + 1,
+                    barX + 19 + (int)(barW * Math.max(0.0D, Math.min(1.0D, state.mana() / state.maxMana()))),
+                    manaY + 1 + barH, 0xFF568FE8);
+        int abilityX = x + 145;
+        for (int slot = 0; slot < 4; slot++) {
+            int ay = y + 17 + slot * 10;
+            graphics.fill(abilityX, ay - 2, abilityX + 29, ay + 8, 0xFF30343B);
+            graphics.drawString(mc.font, Integer.toString(slot + 1), abilityX + 3, ay - 1, 0xFFFFFFFF, false);
+            int cooldown = slot < state.cooldowns().size() ? state.cooldowns().get(slot) : 0;
+            String label = slot < state.abilities().size() ? state.abilities().get(slot) : "—";
+            String shortLabel = label.length() > 7 ? label.substring(0, 7) : label;
+            graphics.drawString(mc.font, cooldown > 0 ? Integer.toString((cooldown + 19) / 20) + "s" : shortLabel,
+                    abilityX + 33, ay - 1, cooldown > 0 ? 0xFFFFB66D : 0xFFD9E1EC, false);
+        }
+        if (!state.effects().isEmpty()) {
+            String effects = "Эффекты: " + String.join(", ", state.effects());
+            graphics.drawString(mc.font, mc.font.plainSubstrByWidth(effects, panelW - 12),
+                    x + 7, y - 10, 0xFFB9D5F0, false);
         }
     }
 
@@ -2057,9 +2116,16 @@ public final class CommandMode {
         }
 
         @SubscribeEvent
+        public void directCombatHud(RenderGuiOverlayEvent.Post e) {
+            if (directUnitId == null || active || !firstPersonCommand) return;
+            if (e.getOverlay().id().equals(VanillaGuiOverlay.HOTBAR.id()))
+                renderDirectCombatHud(e.getGuiGraphics(), Minecraft.getInstance());
+        }
+
+        @SubscribeEvent
         public void logout(ClientPlayerNetworkEvent.LoggingOut e) {
             if (active) persistCamera(Minecraft.getInstance());
-            active = false; firstPersonCommand = false; camEntity = null; renderedCameraValid = false;
+            active = false; firstPersonCommand = false; directCombatState = null; directUnitId = null; camEntity = null; renderedCameraValid = false;
             playerBodyOrderIssued = false; manualTakeoverLatched = false;
             invProjection = null;
             cameraPositionInitialized = false;
