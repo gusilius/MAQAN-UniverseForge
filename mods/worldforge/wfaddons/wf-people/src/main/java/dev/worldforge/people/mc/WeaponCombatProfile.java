@@ -13,7 +13,7 @@ import net.minecraftforge.common.ToolActions;
  */
 public record WeaponCombatProfile(Family family, String mainhandId, String offhandId,
                                   boolean shieldEquipped, boolean twoHanded) {
-    public enum Family { UNARMED, SWORD, GREAT_WEAPON, AXE, POLEARM, BOW, CROSSBOW, TRIDENT, MACE, DAGGER, GENERIC }
+    public enum Family { UNARMED, SWORD, GREAT_WEAPON, AXE, POLEARM, BOW, CROSSBOW, FIREARM, TRIDENT, MACE, DAGGER, GENERIC }
 
     public WeaponCombatProfile {
         family = family == null ? Family.GENERIC : family;
@@ -52,6 +52,10 @@ public record WeaponCombatProfile(Family family, String mainhandId, String offha
         if (separator >= 0) path = path.substring(separator + 1);
         if (path.contains("crossbow")) return Family.CROSSBOW;
         if (path.equals("bow") || path.endsWith("_bow")) return Family.BOW;
+        if (path.contains("firearm") || path.contains("musket") || path.contains("arquebus")
+                || path.contains("rifle") || path.contains("pistol") || path.contains("revolver")
+                || path.contains("shotgun") || path.contains("blunderbuss") || path.contains("hand_cannon")
+                || path.contains("flintlock") || path.contains("gun")) return Family.FIREARM;
         if (path.contains("trident")) return Family.TRIDENT;
         if (path.contains("halberd") || path.contains("polearm") || path.contains("pike")
                 || path.contains("lance") || path.contains("glaive") || path.contains("spear"))
@@ -62,6 +66,16 @@ public record WeaponCombatProfile(Family family, String mainhandId, String offha
         if (path.contains("sword") || path.contains("blade") || path.contains("katana")) return Family.SWORD;
         if (path.contains("axe") || path.contains("hatchet")) return Family.AXE;
         return Family.GENERIC;
+    }
+
+    public boolean isRanged() {
+        return family == Family.BOW || family == Family.CROSSBOW || family == Family.FIREARM
+                || family == Family.TRIDENT;
+    }
+
+    public boolean isComboWeapon() {
+        return family == Family.SWORD || family == Family.GREAT_WEAPON || family == Family.AXE
+                || family == Family.POLEARM || family == Family.MACE || family == Family.DAGGER;
     }
 
     private static boolean isTwoHanded(String registryId, Family family) {
