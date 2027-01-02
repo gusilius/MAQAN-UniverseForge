@@ -19,7 +19,7 @@ class DirectCombatStatePacketTest {
         assertEquals(0.0F, packet.health());
         assertEquals(1.0F, packet.maxHealth());
         assertEquals(0.0D, packet.stamina());
-        assertEquals(0.0D, packet.mana());
+        assertEquals(100.0D, packet.mana());
         assertEquals(4, packet.cooldowns().size());
         assertEquals(4, packet.abilities().size());
         assertEquals(8, packet.effects().size());
