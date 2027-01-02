@@ -2115,9 +2115,6 @@ public final class CommandMode {
                         mc.player.displayClientMessage(Component.literal(
                                 "Выберите доступного вам юнита или своё тело в RTS"), true);
                     }
-                    /* handled by the shared RTS-to-body transition above */
-                    if (false) {
-                    }
                 } else if (directUnitId != null) {
                     leaveDirectUnit(mc, true);
                 } else if (firstPersonCommand) {
