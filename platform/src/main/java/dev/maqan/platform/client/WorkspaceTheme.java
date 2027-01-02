@@ -18,8 +18,8 @@ public final class WorkspaceTheme {
     public static final int TEXT = 0xFFE8EEF5;
     public static final int TEXT_MUTED = 0xFF8292A5;
     public static final int TEXT_DISABLED = 0xFF556474;
-    public static final int ACCENT = 0xFF69CDE2;
-    public static final int ACCENT_SOFT = 0xFF477F91;
+    public static final int ACCENT = 0xFFE6C068;
+    public static final int ACCENT_SOFT = 0xFF8C6938;
     public static final int SUCCESS = 0xFF67B85C;
     public static final int WARNING = 0xFFE5BD78;
     public static final int DANGER = 0xFFD9503A;

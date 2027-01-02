@@ -3,6 +3,7 @@ package dev.worldforge.war;
 import dev.worldforge.mod.Json;
 import dev.worldforge.mod.TitleData;
 import dev.worldforge.mod.TitleEditor;
+import dev.worldforge.mod.WorldAiDifficulty;
 import dev.worldforge.mod.api.Diplomacy;
 import dev.worldforge.mod.api.WorldForgeApi;
 
@@ -604,6 +605,12 @@ public final class WarEngine {
      * AI only forms a defensive alignment where both courts are stable and share a threat;
      * it does not invent military strength or launch wars from population-only guesses.
      */
+    /** Lower difficulty makes autonomous courts more hesitant; expert courts recognize useful defensive alliances sooner. */
+    public static int autonomousAllianceThreshold() {
+        int judgement = WorldAiDifficulty.effectiveSkill(50);
+        return Math.max(5, Math.min(30, 15 + (50 - judgement) / 2));
+    }
+
     private void advanceAutonomousDiplomacyDay() {
         if (lastAutonomousDiplomacyDay == day) return;
         lastAutonomousDiplomacyDay = day;
@@ -620,7 +627,8 @@ public final class WarEngine {
                         || alliesOf(firstId).contains(secondId) || allyBlock(firstId, secondId) != null) continue;
                 Attitude attitude = Attitude.of(this, firstId, secondId);
                 // Shared enemies are a concrete common-interest signal; mere proximity is not enough.
-                if (attitude.total < 15 || attitude.reasons.stream().noneMatch(reason -> reason.startsWith("Общие враги"))) continue;
+                if (attitude.total < autonomousAllianceThreshold()
+                        || attitude.reasons.stream().noneMatch(reason -> reason.startsWith("Общие враги"))) continue;
                 String requestId = "ai-diplomacy:" + UUID.nameUUIDFromBytes((day + "|" + firstId + "|" + secondId).getBytes(java.nio.charset.StandardCharsets.UTF_8));
                 try {
                     allyOnce(requestId, firstId, secondId);

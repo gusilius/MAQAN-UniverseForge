@@ -17,6 +17,13 @@ public class OriginsTest {
         List<String> bad = d.validate();
         ok(bad.isEmpty(), "данные корректны " + bad);
         ok(d.races.size() >= 13 && d.classes.size() >= 20 && d.professions.size() >= 14, "объём: рас " + d.races.size() + ", классов " + d.classes.size() + ", профессий " + d.professions.size());
+        long rootsCount = d.races.values().stream().filter(race -> race.parent().isEmpty()).count();
+        ok(rootsCount == 420 && d.races.size() == 10532,
+                "полный каталог: 420 базовых рас и 10 112 подрас/вариантов, всего " + d.races.size());
+        ok(d.races.keySet().stream().filter(id -> id.matches(".*_(ashen|dusk|sun|frost|deep|river|wood|steppe|mountain|cave|coastal|volcanic|nocturnal|keen|stout|swift|enduring|regenerative|longlived|small|large|migratory|social|arcane)$")).count() == 10080,
+                "10 080 производных вариантов имеют уникальные ID и родительские связи");
+        long baseRaceCount = d.races.values().stream().filter(r -> r.parent().isEmpty()).count();
+        ok(d.races.size() == 10532 && baseRaceCount == 420, "каталог содержит 420 базовых рас и 10 112 дочерних вариантов: " + baseRaceCount + "/" + d.races.size());
 
         StatApi.resetForTests();
         ProgressDefs pd = ProgressTest.defs();
@@ -50,6 +57,43 @@ public class OriginsTest {
         missing.race = "human";
         ok(o.peek("p:missing") == null, "чтение отсутствующего владельца не материализует запись");
         ok(StatApi.tag(P, "race").equals("orc"), "метка расы в шине");
+
+        // Player-authored race lineage: bounded, one-time, saveable, and based on a real species.
+        String CUSTOM = "p:custom-race";
+        ok(o.createCustomRace(CUSTOM, "elf", "Сумеречный странник",
+                        Map.of("stealth_pct", 3.0, "max_health", -1.0),
+                        List.of("Сумеречное зрение", "Тихая поступь"),
+                        List.of("Чувствует слабый свет")),
+                "игрок создаёт собственный вид на основе выбранной базовой расы");
+        ok(o.build(CUSTOM).race.equals("elf") && o.build(CUSTOM).customRaceName.equals("Сумеречный странник")
+                        && o.mods(CUSTOM).getOrDefault("stealth_pct", 0.0) == 11.0
+                        && o.mods(CUSTOM).getOrDefault("max_health", 0.0) == -4.0,
+                "собственный вид сохраняет наследие эльфа и добавляет ограниченные поправки");
+        ok(!o.createCustomRace(CUSTOM, "orc", "Второй вид", Map.of(), List.of(), List.of())
+                        && o.build(CUSTOM).customRaceName.equals("Сумеречный странник"),
+                "нельзя повторно перезаписать собственную расу");
+        ok(!o.createCustomRace("p:bad-custom", "elf", "X", Map.of(), List.of(), List.of())
+                        && !o.createCustomRace("p:bad-custom", "elf", "Слишком сильный", Map.of("max_health", 500.0), List.of(), List.of()),
+                "валидация отклоняет короткое имя и чрезмерные биологические бонусы");
+        ok(o.setCustomBiology(CUSTOM, "humanoid", "scales", "bipedal", "darkvision", "subterranean"),
+                "собственный вид получает согласованный биологический профиль");
+        ok(o.build(CUSTOM).bodyPlan.equals("humanoid") && o.build(CUSTOM).covering.equals("scales")
+                        && o.build(CUSTOM).locomotion.equals("bipedal") && o.build(CUSTOM).primarySense.equals("darkvision")
+                        && o.build(CUSTOM).habitat.equals("subterranean"),
+                "строение, покровы, передвижение, чувства и среда сохраняются в Build");
+        ok(!o.setCustomBiology(CUSTOM, "avian", "feathers", "swimming", "sight", "aerial")
+                        && !o.setCustomBiology(CUSTOM, "humanoid", "skin", "teleport", "sight", "temperate"),
+                "несовместимое строение и неизвестные способы передвижения отклоняются");
+        ok(o.setCustomBiology(CUSTOM, "avian", "feathers", "flight", "sight", "aerial"),
+                "совместимый летающий фенотип разрешён");
+        Origins customRestore = new Origins(d);
+        customRestore.fromJson(o.toJson());
+        ok(customRestore.build(CUSTOM).customRaceName.equals("Сумеречный странник")
+                        && customRestore.build(CUSTOM).geneticTraits.equals(List.of("Сумеречное зрение", "Тихая поступь"))
+                        && customRestore.mods(CUSTOM).equals(o.mods(CUSTOM))
+                        && customRestore.build(CUSTOM).bodyPlan.equals("avian")
+                        && customRestore.build(CUSTOM).locomotion.equals("flight"),
+                "собственная раса, признаки, биология и характеристики переживают сохранение");
 
         // классы
         var opts = o.options(P);
@@ -232,7 +276,7 @@ public class OriginsTest {
 
         // расовые особенности и переплетения
         ok(d.races.size() >= 46 && d.synergies.size() >= 30, "расы: " + d.races.size() + ", переплетений: " + d.synergies.size());
-        ok(d.races.keySet().stream().allMatch(r -> !d.perksOf(r).isEmpty()), "у каждой расы есть особенности");
+        ok(d.races.values().stream().filter(r -> !r.innate().isEmpty() || !r.mods().isEmpty() || !d.perksOf(r.id()).isEmpty()).count() == d.races.size(), "у каждой расы есть врождённые признаки, поправки или уровневые особенности");
         StatApi.resetForTests();
         final double[] lvl = {1};
         StatApi.registerSheet("t3", ow -> { Map<String, Double> m = new LinkedHashMap<>(); m.put("level", lvl[0]); for (String k : List.of("might", "agility", "vitality", "martial", "intellect", "learning", "spirit", "diplomacy", "stewardship", "intrigue")) m.put(k, 40.0); return m; });
@@ -255,6 +299,39 @@ public class OriginsTest {
         ok(o8.chooseClass("p:v", "blood_knight"), "с вампиризмом открыт: " + o8.lastError);
         flags.clear(); o8.setRace("p:h", "human"); o8.chooseClass("p:h", "ranger"); o8.chooseClass("p:h", "night_hunter"); flags.add("form:vampire");
         ok(!o8.chooseClass("p:h", "witch_hunter") && o8.lastError.contains("Несовместимо"), "охотник на ведьм не может быть вампиром: " + o8.lastError);
+
+        // Rare mixed inheritance and arcane heritage are persisted as bounded overlays.
+        Origins genetics = new Origins(d);
+        genetics.setRace("p:gen-a", "elf");
+        genetics.setRace("p:gen-b", "dwarf");
+        long rareSeed = -1;
+        for (long candidate = 0; candidate < 2_000_000; candidate++)
+            if (new Random(candidate).nextInt(Origins.MIXED_HERITAGE_ONE_IN) == 0) { rareSeed = candidate; break; }
+        boolean rareBirth = rareSeed >= 0 && genetics.inheritChild("n:gen-child", "p:gen-a", "p:gen-b", rareSeed);
+        Origins.Build geneticChild = genetics.build("n:gen-child");
+        ok(rareBirth && geneticChild.lineage.equals(List.of("p:gen-a", "p:gen-b"))
+                        && geneticChild.inheritedMods.size() <= 2 && !geneticChild.geneticAbilities.isEmpty(),
+                "редкое смешанное наследие ребёнка берёт ограниченные признаки обоих родителей");
+        ok(!genetics.inheritChild("n:gen-child", "p:gen-a", "p:gen-b", rareSeed)
+                        && genetics.lastError.contains("уже назначено"),
+                "повторное наследование не перезаписывает существующего ребёнка");
+        String geneticSave = genetics.toJson();
+        Origins geneticRestore = new Origins(d);
+        geneticRestore.fromJson(geneticSave);
+        ok(geneticRestore.toJson().equals(geneticSave)
+                        && geneticRestore.mods("n:gen-child").equals(genetics.mods("n:gen-child")),
+                "генетические признаки, родословная и поправки переживают сохранение");
+        long arcaneSeed = -1;
+        for (long candidate = 0; candidate < 5_000_000; candidate++)
+            if (new Random(candidate).nextInt(Origins.ARCANE_HERITAGE_ONE_IN) == 0) { arcaneSeed = candidate; break; }
+        boolean arcane = arcaneSeed >= 0 && genetics.weaveHeritage("n:gen-child", "saurian", arcaneSeed);
+        ok(arcane && genetics.build("n:gen-child").geneticTraits.stream().anyMatch(trait -> trait.equals("arcane:saurian")),
+                "магическое переплетение наследия с шансом 1 к 1000");
+        long ordinarySeed = 1;
+        while (new Random(ordinarySeed).nextInt(Origins.MIXED_HERITAGE_ONE_IN) == 0) ordinarySeed++;
+        ok(!genetics.inheritChild("n:ordinary-child", "p:gen-a", "p:gen-b", ordinarySeed)
+                        && genetics.peek("n:ordinary-child") == null,
+                "обычное рождение не создаёт гибрид и не расходует отдельную запись");
 
         // Concurrent commands must not both win the one-time race selection.
         dev.worldforge.mod.api.WorldForgeApi.revisions().resetForTests();
@@ -289,6 +366,37 @@ public class OriginsTest {
                         && missingProfessionParent != null && missingProfessionParent.contains("временно отсутствует")
                         && missingClassProfessionRequirement != null && missingClassProfessionRequirement.contains("временно отсутствует"),
                 "удалённые prerequisite definitions дают безопасный отказ вместо NullPointerException");
+
+        // Batch demographic census must visit each canonical character only once,
+        // while preserving per-realm normalization and parent-race inheritance.
+        Origins census = new Origins(d);
+        Map<String, String> censusOwners = Map.of(
+                "n:census-a1", "realm-a", "n:census-a2", "realm-a",
+                "n:census-b1", "realm-b", "n:census-b2", "realm-b",
+                "n:census-b3", "realm-b");
+        int[] censusRealmLookups = {0};
+        census.hooks = new Origins.Hooks() {
+            @Override public String realmOf(String owner) {
+                censusRealmLookups[0]++;
+                return censusOwners.getOrDefault(owner, "");
+            }
+        };
+        census.setRace("n:census-a1", "human");
+        census.setRace("n:census-a2", "orc");
+        census.setRace("n:census-b1", "dwarf");
+        census.setRace("n:census-b2", "dwarf");
+        census.setRace("n:census-b3", "human");
+        census.publish();
+        Map<String, Map<String, Double>> censusResult = dev.worldforge.mod.api.DemoApi.races(
+                List.of("realm-a", "realm-b", "realm-empty"));
+        ok(censusRealmLookups[0] == censusOwners.size(),
+                "multi-realm demographic census resolves each Character realm once: " + censusRealmLookups[0]);
+        ok(Math.abs(censusResult.get("realm-a").get("human") - 0.5) < 1e-9
+                        && Math.abs(censusResult.get("realm-a").get("orc") - 0.5) < 1e-9
+                        && Math.abs(censusResult.get("realm-b").get("dwarf") - 2.0 / 3.0) < 1e-9
+                        && Math.abs(censusResult.get("realm-b").get("human") - 1.0 / 3.0) < 1e-9,
+                "batch census preserves independent realm shares and race inheritance: " + censusResult);
+        ok(!censusResult.containsKey("realm-empty"), "empty realm census remains empty");
 
         System.out.println(fails == 0 ? "ALL OK" : fails + " FAIL");
         if (fails > 0) System.exit(1);

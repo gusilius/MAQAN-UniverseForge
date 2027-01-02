@@ -4,6 +4,7 @@ import dev.worldforge.mod.Json;
 import dev.worldforge.mod.client.WFUi;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.network.chat.Component;
 
 import java.util.*;
@@ -13,29 +14,71 @@ import java.util.function.Consumer;
 public class OriginsScreen extends Screen {
     private static final int W = 860, H = 500;
     private static final String[] TABS = {"Класс", "Раса", "Профессии", "Итог"};
+    // Keep the editor's choices aligned with Origins.validBiology() on the server.
+    private static final String[][] BIOLOGY_VALUES = {
+            {"humanoid", "quadruped", "serpentine", "avian", "aquatic", "insectoid"},
+            {"skin", "fur", "scales", "feathers", "chitin", "stone", "smooth"},
+            {"bipedal", "quadrupedal", "flight", "swimming", "burrowing", "slithering"},
+            {"sight", "darkvision", "echolocation", "scent", "vibration", "thermal"},
+            {"temperate", "cold", "arid", "aquatic", "subterranean", "aerial"}
+    };
+    private final String[] biologyDraft = {"humanoid", "skin", "bipedal", "sight", "temperate"};
+    private String biologyDraftOwner = "";
     private Map<String, Object> m = new LinkedHashMap<>();
     private List<Map<String, Object>> classes = new ArrayList<>(), races = new ArrayList<>(), profs = new ArrayList<>();
+    private final Map<String, List<Map<String, Object>>> raceChildren = new LinkedHashMap<>();
     private int tab, refresh, retrainIn, scrollR, scrollP;
     private String selClass = "", selRace = "", selProf = "";
     private final Consumer<String> cmd;
+    private EditBox customRaceName;
 
     private record Hit(int x, int y, int w, int h, Runnable run, String tip) {}
     private final List<Hit> hits = new ArrayList<>();
 
     public OriginsScreen(String payload, Consumer<String> cmd) { super(Component.literal("Происхождение")); this.cmd = cmd; setModel(payload); }
 
-    @SuppressWarnings("unchecked")
+    @Override
+    protected void init() {
+        super.init();
+        int x = (width - W) / 2;
+        int y = (height - H) / 2;
+        customRaceName = new EditBox(font, x + 10 + 280 + 30, y + H - 72, W - 280 - 225, 16,
+                Component.literal("Имя собственного вида"));
+        customRaceName.setMaxLength(40);
+        customRaceName.setHint(Component.literal("Имя собственного вида (3–40 символов)"));
+        customRaceName.setVisible(false);
+        addRenderableWidget(customRaceName);
+    }
+
     public void setModel(String payload) {
-        m = (Map<String, Object>) Json.parse(payload);
+        m = stringObjectMap(Json.parse(payload));
         classes = maps("classTree"); races = maps("raceTree"); profs = maps("profTree");
+        raceChildren.clear();
+        for (var race : races) if (!str(race, "parent").isEmpty())
+            raceChildren.computeIfAbsent(str(race, "parent"), ignored -> new ArrayList<>()).add(race);
         retrainIn = num(m.get("retrainIn"));
         if (selClass.isEmpty() && !classes.isEmpty()) for (var c : classes) if ("current".equals(str(c, "state"))) selClass = str(c, "id");
     }
 
-    @SuppressWarnings("unchecked") private List<Map<String, Object>> maps(String k) { List<Map<String, Object>> l = new ArrayList<>(); if (m.get(k) instanceof List<?> ll) for (Object o : ll) l.add((Map<String, Object>) o); return l; }
+    private static Map<String, Object> stringObjectMap(Object value) {
+        if (!(value instanceof Map<?, ?> source)) return new LinkedHashMap<>();
+        Map<String, Object> result = new LinkedHashMap<>();
+        for (Map.Entry<?, ?> entry : source.entrySet())
+            if (entry.getKey() instanceof String key) result.put(key, entry.getValue());
+        return result;
+    }
+    private List<Map<String, Object>> maps(String k) {
+        List<Map<String, Object>> result = new ArrayList<>();
+        if (m.get(k) instanceof List<?> values)
+            for (Object value : values) if (value instanceof Map<?, ?>) result.add(stringObjectMap(value));
+        return result;
+    }
     private static int num(Object o) { return o instanceof Number n ? n.intValue() : 0; }
     private static String str(Map<String, Object> mm, String k) { Object o = mm.get(k); return o == null ? "" : String.valueOf(o); }
-    @SuppressWarnings("unchecked") private static List<Object> list(Map<String, Object> mm, String k) { Object o = mm.get(k); return o instanceof List ? (List<Object>) o : List.of(); }
+    private static List<?> list(Map<String, Object> mm, String k) {
+        Object value = mm.get(k);
+        return value instanceof List<?> values ? values : List.of();
+    }
 
     @Override public boolean isPauseScreen() { return false; }
     @Override public void tick() { if (++refresh % 200 == 0) cmd.accept("wforigin"); }
@@ -66,11 +109,26 @@ public class OriginsScreen extends Screen {
         return String.join(", ", l);
     }
 
+    /** Shared editable root viewport: rendering and pointer hitboxes use identical scaling. */
+    private int[] uiBounds() {
+        float fit = WFUi.fitScale(width, height, 860, 500, 8);
+        int[] fallback = {(int) Math.round(WFUi.fitOffsetX(width, 860, fit)),
+                (int) Math.round(WFUi.fitOffsetY(height, 500, fit)),
+                Math.max(1, Math.round(860 * fit)), Math.max(1, Math.round(500 * fit))};
+        return WFUi.interfaceElementBounds("wf_origins", "root", width, height, fallback);
+    }
+    private float uiScale() { int[] b = uiBounds(); return Math.max(0.001F, Math.min(b[2] / (float) 860, b[3] / (float) 500)); }
+    private double uiOffsetX(float scale) { return uiBounds()[0]; }
+    private double uiOffsetY(float scale) { return uiBounds()[1]; }
+    private double toUiX(double x, float scale) { return (x - uiOffsetX(scale)) / scale; }
+    private double toUiY(double y, float scale) { return (y - uiOffsetY(scale)) / scale; }
+
     @Override
-    @SuppressWarnings("unchecked")
     public void render(GuiGraphics g, int mx, int my, float pt) {
         hits.clear();
-        int x = (width - W) / 2, y = (height - H) / 2;
+        float scale=uiScale(); mx=(int)Math.round(toUiX(mx,scale)); my=(int)Math.round(toUiY(my,scale));
+        g.pose().pushPose(); g.pose().translate(uiOffsetX(scale),uiOffsetY(scale),0.0D); g.pose().scale(scale,scale,1.0F);
+        int x = 0, y = 0;
         WFUi.panel(g, font, x, y, W, H, "Происхождение  ·  " + (str(m, "race").isEmpty() ? "раса не выбрана" : raceName(str(m, "race"))) + "  ·  " + (str(m, "class").isEmpty() ? "без класса" : className(str(m, "class"))));
         WFUi.tabs(g, font, x + 10, y + 22, TABS, tab, mx, my);
         for (int i = 0, cx = x + 10; i < TABS.length; i++) { int w = font.width(TABS[i]) + 16; final int t = i; hits.add(new Hit(cx, y + 22, w, 15, () -> tab = t, null)); cx += w + 2; }
@@ -83,14 +141,52 @@ public class OriginsScreen extends Screen {
                 WFUi.bevel(g, x + 10, top, W - 20, bh, true);
                 int yy = top + 8;
                 g.drawString(font, "ИТОГОВЫЕ ПОПРАВКИ", x + 18, yy, WFUi.GOLD_DIM); yy += 14;
-                Map<String, Object> mm = m.get("mods") instanceof Map<?, ?> q ? (Map<String, Object>) q : Map.of();
+                Map<String, Object> mm = stringObjectMap(m.get("mods"));
                 yy = wrap(g, mm.isEmpty() ? "Пока нет." : mods(mm), x + 18, yy, W - 50, WFUi.TX) + 8;
                 g.drawString(font, "ПРОФЕССИИ", x + 18, yy, WFUi.GOLD_DIM); yy += 12;
-                for (Object o : list(m, "professions")) { Map<String, Object> p = (Map<String, Object>) o; g.drawString(font, str(p, "name") + " - " + str(p, "rank") + "  (опыт " + num(p.get("xp")) + ")", x + 18, yy, WFUi.TX); yy += 11; }
+                for (Object o : list(m, "professions")) { if (!(o instanceof Map<?, ?>)) continue; Map<String, Object> p = stringObjectMap(o); g.drawString(font, str(p, "name") + " - " + str(p, "rank") + "  (опыт " + num(p.get("xp")) + ")", x + 18, yy, WFUi.TX); yy += 11; }
             }
         }
         for (int i = hits.size() - 1; i >= 0; i--) { Hit h = hits.get(i); if (h.tip != null && WFUi.over(mx, my, h.x, h.y, h.w, h.h)) { WFUi.tooltip(g, font, width, height, mx, my, List.of(h.tip)); break; } }
         super.render(g, mx, my, pt);
+        g.pose().popPose();
+    }
+
+    private void cycleBiology(int field) {
+        String[] values = BIOLOGY_VALUES[field];
+        int current = Arrays.asList(values).indexOf(biologyDraft[field]);
+        for (int step = 1; step <= values.length; step++) {
+            String[] candidate = biologyDraft.clone();
+            candidate[field] = values[(Math.max(0, current) + step) % values.length];
+            if (field == 0) {
+                if (candidate[0].equals("avian")) candidate[2] = "flight";
+                else if (candidate[0].equals("aquatic")) candidate[2] = "swimming";
+                else if (candidate[0].equals("serpentine")) candidate[2] = "slithering";
+                else if (candidate[0].equals("insectoid") && candidate[1].equals("skin")) candidate[1] = "chitin";
+            }
+            if (compatibleBiology(candidate)) {
+                System.arraycopy(candidate, 0, biologyDraft, 0, biologyDraft.length);
+                return;
+            }
+        }
+    }
+
+    private static boolean compatibleBiology(String[] values) {
+        String body = values[0], cover = values[1], move = values[2];
+        return (!body.equals("avian") || move.equals("flight"))
+                && (!body.equals("aquatic") || move.equals("swimming"))
+                && (!body.equals("serpentine") || move.equals("slithering"))
+                && (!body.equals("insectoid") || !cover.equals("skin"));
+    }
+
+    private static String displayBiology(int field, String value) {
+        return switch (field) {
+            case 0 -> switch (value) { case "humanoid" -> "Гуманоидное"; case "quadruped" -> "Четвероногое"; case "serpentine" -> "Змеевидное"; case "avian" -> "Птичье"; case "aquatic" -> "Водное"; default -> "Насекомоподобное"; };
+            case 1 -> switch (value) { case "skin" -> "Кожа"; case "fur" -> "Мех"; case "scales" -> "Чешуя"; case "feathers" -> "Перья"; case "chitin" -> "Хитин"; case "stone" -> "Камень"; default -> "Гладкий покров"; };
+            case 2 -> switch (value) { case "bipedal" -> "Ходьба на двух ногах"; case "quadrupedal" -> "Бег на четырёх конечностях"; case "flight" -> "Полёт"; case "swimming" -> "Плавание"; case "burrowing" -> "Рытьё"; default -> "Ползание"; };
+            case 3 -> switch (value) { case "sight" -> "Зрение"; case "darkvision" -> "Тёмное зрение"; case "echolocation" -> "Эхолокация"; case "scent" -> "Обоняние"; case "vibration" -> "Чувство вибрации"; default -> "Тепловое чувство"; };
+            default -> switch (value) { case "temperate" -> "Умеренная"; case "cold" -> "Холодная"; case "arid" -> "Засушливая"; case "aquatic" -> "Водная"; case "subterranean" -> "Подземная"; default -> "Воздушная"; };
+        };
     }
 
     private String raceName(String id) { for (var r : races) if (str(r, "id").equals(id)) return str(r, "name"); return id; }
@@ -149,7 +245,7 @@ public class OriginsScreen extends Screen {
         if (c == null) { g.drawString(font, "Выберите класс в дереве.", x + 18, dy + 8, WFUi.MUTED); }
         else {
             g.drawString(font, str(c, "name") + "  ·  ступень " + num(c.get("tier")), x + 18, dy + 6, WFUi.GOLD);
-            wrap(g, str(c, "desc") + "   " + mods(c.get("mods") instanceof Map<?, ?> q ? (Map<String, Object>) q : Map.of()), x + 18, dy + 18, W - 200, WFUi.MUTED);
+            wrap(g, str(c, "desc") + "   " + mods(stringObjectMap(c.get("mods"))), x + 18, dy + 18, W - 200, WFUi.MUTED);
             String st = str(c, "state"), why = str(c, "why"), id = str(c, "id");
             if (!str(c, "excl").isEmpty()) g.drawString(font, "Путь «" + str(c, "excl") + "»: исключает соседей по группе", x + 18, dy + bh - treeH - 30, WFUi.INFO);
             if (st.equals("open")) button(g, x + W - 170, dy + 8, 150, "Выбрать класс", true, mx, my, () -> cmd.accept("wforigin class " + id), null);
@@ -190,7 +286,8 @@ public class OriginsScreen extends Screen {
         int yy = top + 4, rowH = 14, idx = 0, limit = top + bh - rowH;
         for (var r : races) if (str(r, "parent").isEmpty()) {
             if (idx++ >= scrollR && yy <= limit) yy = raceRow(g, r, x + 14, yy, lw - 8, 0, mx, my, rowH);
-            for (var s : races) if (str(s, "parent").equals(str(r, "id"))) { if (idx++ >= scrollR && yy <= limit) yy = raceRow(g, s, x + 14, yy, lw - 8, 1, mx, my, rowH); }
+            for (var child : raceChildren.getOrDefault(str(r, "id"), List.of()))
+                if (idx++ >= scrollR && yy <= limit) yy = raceRow(g, child, x + 14, yy, lw - 8, 1, mx, my, rowH);
         }
         WFUi.scrollbar(g, x + lw + 2, top + 2, bh - 4, races.size() * rowH, scrollR * rowH);
         int rx = x + lw + 20, rw = W - lw - 30;
@@ -199,13 +296,62 @@ public class OriginsScreen extends Screen {
         for (var rr : races) if (str(rr, "id").equals(selRace)) r = rr;
         if (r == null) { g.drawString(font, "Выберите расу слева.", rx + 10, top + 8, WFUi.MUTED); return; }
         WFUi.swatch(g, rx + 10, top + 8, num(r.get("color")));
-        g.drawString(font, str(r, "name"), rx + 30, top + 8, WFUi.GOLD);
+        String displayName = str(m, "raceDisplayName");
+        boolean customHeritage = !displayName.isEmpty() && str(m, "race").equals(str(r, "id"));
+        g.drawString(font, customHeritage ? font.plainSubstrByWidth(displayName, rw - 40) : str(r, "name"), rx + 30, top + 8, WFUi.GOLD);
         if (!str(r, "parent").isEmpty()) g.drawString(font, "подраса: " + raceName(str(r, "parent")), rx + 30, top + 20, WFUi.MUTED);
         int ty = wrap(g, str(r, "desc"), rx + 10, top + 38, rw - 20, WFUi.TX) + 6;
-        for (var e : ((Map<String, Object>) r.get("innate")).entrySet()) { g.drawString(font, "• " + e.getKey() + ": " + e.getValue(), rx + 10, ty, WFUi.GOOD); ty += 11; }
+        if (customHeritage) {
+            Map<String, Object> biology = stringObjectMap(m.get("biology"));
+            String owner = str(m, "race") + "|" + displayName;
+            if (!owner.equals(biologyDraftOwner)) {
+                String[] keys = {"body", "cover", "move", "sense", "habitat"};
+                for (int i = 0; i < keys.length; i++) {
+                    String saved = str(biology, keys[i]);
+                    biologyDraft[i] = Arrays.asList(BIOLOGY_VALUES[i]).contains(saved) ? saved : BIOLOGY_VALUES[i][0];
+                }
+                biologyDraftOwner = owner;
+            }
+            String[] labels = {"Строение тела", "Покров", "Передвижение", "Органы чувств", "Среда обитания"};
+            int panelY = top + bh - 151;
+            g.drawString(font, "БИОЛОГИЧЕСКИЙ ПРОФИЛЬ", rx + 10, panelY - 12, WFUi.GOLD_DIM);
+            for (int i = 0; i < labels.length; i++) {
+                final int field = i;
+                int rowY = panelY + i * 20;
+                g.drawString(font, labels[i], rx + 10, rowY + 3, WFUi.TX);
+                button(g, rx + 160, rowY, rw - 172, displayBiology(i, biologyDraft[i]),
+                        true, mx, my, () -> cycleBiology(field), "Нажмите, чтобы выбрать следующий вариант");
+            }
+            boolean valid = compatibleBiology(biologyDraft);
+            button(g, rx + rw - 170, top + bh - 22, 150, "Сохранить профиль", valid,
+                    mx, my, () -> cmd.accept("wforigin biology " + String.join(",", biologyDraft)),
+                    valid ? "Применить биологию собственного вида" : "Несовместимые строение тела и передвижение");
+            if (!valid) g.drawString(font, "Несовместимое сочетание параметров", rx + 10, top + bh - 18, WFUi.BAD);
+            for (Object trait : list(m, "geneticTraits")) { if (ty > panelY - 20) break; ty = wrap(g, "Наследие: " + trait, rx + 10, ty, rw - 20, WFUi.GOOD) + 2; }
+            for (Object ability : list(m, "geneticAbilities")) { if (ty > panelY - 20) break; ty = wrap(g, "Способность: " + ability, rx + 10, ty, rw - 20, WFUi.INFO) + 2; }
+        }
+        for (var e : stringObjectMap(r.get("innate")).entrySet()) { g.drawString(font, "• " + e.getKey() + ": " + e.getValue(), rx + 10, ty, WFUi.GOOD); ty += 11; }
         String id = str(r, "id");
-        boolean has = !str(m, "race").isEmpty();
-        button(g, rx + rw - 170, top + bh - 22, 150, has ? "Раса уже выбрана" : "Выбрать расу", !has, mx, my, () -> cmd.accept("wforigin race " + id), has ? "Расу нельзя сменить" : null);
+        String currentRace = str(m, "race");
+        String customName = str(m, "raceDisplayName");
+        boolean has = !currentRace.isEmpty();
+        boolean sameChosenBase = has && currentRace.equals(id) && customName.isEmpty();
+        boolean canCreate = !selRace.isEmpty() && (!has || sameChosenBase) && customRaceName != null;
+        if (customRaceName != null) customRaceName.setVisible(tab == 1 && canCreate);
+        if (!has) {
+            button(g, rx + rw - 170, top + bh - 22, 150, "Выбрать расу", true, mx, my,
+                    () -> cmd.accept("wforigin race " + id), "Выбрать готовый вид");
+        } else {
+            button(g, rx + rw - 170, top + bh - 22, 150, "Раса выбрана", false, mx, my, null,
+                    customName.isEmpty() ? "Базовый вид уже закреплён" : "Собственный вид уже создан");
+        }
+        if (canCreate) {
+            button(g, rx + rw - 170, top + bh - 43, 150, "Создать свой вид",
+                    customRaceName.getValue().trim().length() >= 3, mx, my, () -> {
+                        String name = customRaceName.getValue().trim();
+                        if (!name.isEmpty()) cmd.accept("wforigin custom " + id + " " + name);
+                    }, "Создать персональное наследие на основе выбранного вида");
+        }
     }
 
     private int raceRow(GuiGraphics g, Map<String, Object> r, int x, int y, int w, int indent, int mx, int my, int rowH) {
@@ -255,6 +401,7 @@ public class OriginsScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mx, double my, double d) {
+        float scale=uiScale(); mx=toUiX(mx,scale); my=toUiY(my,scale);
         int dir = -(int) Math.signum(d) * 3;
         if (tab == 1) { scrollR = Math.max(0, Math.min(Math.max(0, races.size() - 20), scrollR + dir)); return true; }
         if (tab == 2) { scrollP = Math.max(0, Math.min(Math.max(0, profs.size() - 20), scrollP + dir)); return true; }
@@ -263,6 +410,7 @@ public class OriginsScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
+        float scale=uiScale(); mx=toUiX(mx,scale); my=toUiY(my,scale);
         if (button == 0) for (int i = hits.size() - 1; i >= 0; i--) { Hit h = hits.get(i); if (WFUi.over((int) mx, (int) my, h.x, h.y, h.w, h.h) && h.run != null) { h.run.run(); return true; } }
         return super.mouseClicked(mx, my, button);
     }

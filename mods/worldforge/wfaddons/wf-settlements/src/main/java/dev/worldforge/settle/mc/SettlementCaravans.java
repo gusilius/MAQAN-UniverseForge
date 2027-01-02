@@ -23,6 +23,12 @@ import java.util.*;
  * It never owns cargo or progress: every visible caravan is a projection of a persisted Shipment.
  */
 public final class SettlementCaravans {
+    /** Checks only an already-present FULL chunk; never requests chunk generation/loading. */
+    private static boolean isChunkLoaded(net.minecraft.world.level.LevelReader level, net.minecraft.core.BlockPos pos) {
+        return level.getChunk(pos.getX() >> 4, pos.getZ() >> 4,
+                net.minecraft.world.level.chunk.ChunkStatus.FULL, false) != null;
+    }
+
     private static final String TAG = "wf_settlement_shipment_caravan";
     private static final double SHOW_RADIUS = 112, HIDE_RADIUS = 148;
     private static final Map<Long, List<UUID>> VISIBLE = new HashMap<>();
@@ -48,7 +54,7 @@ public final class SettlementCaravans {
             boolean visible = VISIBLE.containsKey(shipment.id);
             if (nearest == null || nearestDistance > (visible ? HIDE_RADIUS : SHOW_RADIUS)) continue;
             BlockPos probe = BlockPos.containing(x, level.getMinBuildHeight(), z);
-            if (!level.hasChunkAt(probe)) continue; // never force-load a remote route
+            if (!isChunkLoaded(level, probe)) continue; // never force-load a remote route
             active.add(shipment.id);
             List<UUID> ids = VISIBLE.computeIfAbsent(shipment.id, ignored -> new ArrayList<>());
             if (ids.isEmpty()) spawn(level, shipment, x, z, ids);

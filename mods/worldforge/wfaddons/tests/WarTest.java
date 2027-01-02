@@ -30,6 +30,13 @@ public class WarTest {
         });
         TitleData d = m.titles;
         TitleEditor ed = new TitleEditor(d);
+        WorldAiDifficulty.set(WorldAiDifficulty.Level.EASY);
+        int easyDiplomacyThreshold = WarEngine.autonomousAllianceThreshold();
+        WorldAiDifficulty.set(WorldAiDifficulty.Level.EXPERT);
+        int expertDiplomacyThreshold = WarEngine.autonomousAllianceThreshold();
+        ok(expertDiplomacyThreshold < easyDiplomacyThreshold,
+                "world difficulty changes autonomous diplomacy judgement without per-realm settings");
+        WorldAiDifficulty.set(WorldAiDifficulty.Level.NORMAL);
         WarEngine e = new WarEngine(ed);
         e.loadCasusBelli(Files.readString(Path.of("wf-war/src/main/resources/data/wf_war/wf_war/base.json")));
         ok(e.cbs.size() == 6, "поводы загружены");

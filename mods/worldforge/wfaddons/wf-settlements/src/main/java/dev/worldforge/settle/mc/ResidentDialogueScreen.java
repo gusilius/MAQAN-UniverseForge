@@ -58,36 +58,36 @@ public final class ResidentDialogueScreen extends AbstractContainerScreen<Reside
 
     @Override protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
         int x = leftPos, y = topPos;
-        graphics.fill(x, y, x + imageWidth, y + imageHeight, 0xF00B1019);
-        graphics.fill(x + 1, y + 1, x + imageWidth - 1, y + 3, 0xFF69C7D5);
-        graphics.fill(x + 12, y + 12, x + 146, y + 150, 0xFF151F2B);
-        graphics.fill(x + 156, y + 12, x + imageWidth - 12, y + 150, 0xFF111A25);
+        graphics.fill(x, y, x + imageWidth, y + imageHeight, 0xF0080D14);
+        graphics.fill(x + 1, y + 1, x + imageWidth - 1, y + 3, 0xFFE6C068);
+        graphics.fill(x + 12, y + 12, x + 146, y + 150, 0xFF101923);
+        graphics.fill(x + 156, y + 12, x + imageWidth - 12, y + 150, 0xFF101923);
         graphics.fill(x + 12, y + 158, x + imageWidth - 12, y + 368, 0xFF101925);
-        graphics.fill(x + 12, y + 240, x + imageWidth - 12, y + imageHeight - 12, 0xFF172431);
-        graphics.fill(x + 12, y + 12, x + 146, y + 13, 0xFF355568);
-        graphics.fill(x + 156, y + 12, x + imageWidth - 12, y + 13, 0xFF355568);
+        graphics.fill(x + 12, y + 240, x + imageWidth - 12, y + imageHeight - 12, 0xFF172330);
+        graphics.fill(x + 12, y + 12, x + 146, y + 13, 0xFF34495B);
+        graphics.fill(x + 156, y + 12, x + imageWidth - 12, y + 13, 0xFF34495B);
     }
 
     @Override protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {
-        graphics.drawString(font, Component.literal(menu.residentName), 160, 22, 0xFFE8F3F6, false);
-        graphics.drawString(font, Component.literal(menu.profession + " · " + menu.age + " лет"), 160, 42, 0xFF91AAB7, false);
-        graphics.drawString(font, Component.literal("СОСТОЯНИЕ"), 160, 68, 0xFF69C7D5, false);
-        graphics.drawString(font, Component.literal(menu.status), 160, 84, 0xFFD6E2E8, false);
-        graphics.drawString(font, Component.literal("ОТНОШЕНИЕ К ВАМ"), 160, 108, 0xFF69C7D5, false);
-        graphics.drawString(font, Component.literal(menu.relationship), 160, 124, 0xFFD6E2E8, false);
-        graphics.drawString(font, Component.literal("СЕМЬЯ · ХАРАКТЕР · НАВЫКИ"), 24, 166, 0xFF69C7D5, false);
+        graphics.drawString(font, Component.literal(menu.residentName), 160, 22, 0xFFE8EEF5, false);
+        graphics.drawString(font, Component.literal(menu.profession + " · " + menu.age + " лет"), 160, 42, 0xFF8292A5, false);
+        graphics.drawString(font, Component.literal("СОСТОЯНИЕ"), 160, 68, 0xFFE6C068, false);
+        graphics.drawString(font, Component.literal(menu.status), 160, 84, 0xFFE8EEF5, false);
+        graphics.drawString(font, Component.literal("ОТНОШЕНИЕ К ВАМ"), 160, 108, 0xFFE6C068, false);
+        graphics.drawString(font, Component.literal(menu.relationship), 160, 124, 0xFFE8EEF5, false);
+        graphics.drawString(font, Component.literal("СЕМЬЯ · ХАРАКТЕР · НАВЫКИ"), 24, 166, 0xFFE6C068, false);
         int familyY = 182;
         for (var line : font.split(Component.literal(menu.family), 380).stream().limit(2).toList()) {
-            graphics.drawString(font, line, 24, familyY, 0xFFD6E2E8, false);
+            graphics.drawString(font, line, 24, familyY, 0xFFE8EEF5, false);
             familyY += 10;
         }
-        graphics.drawString(font, Component.literal("ПОРУЧЕНИЕ"), 24, 206, 0xFF69C7D5, false);
+        graphics.drawString(font, Component.literal("ПОРУЧЕНИЕ"), 24, 206, 0xFFE6C068, false);
         int questY = 222;
         for (var line : font.split(Component.literal(menu.quest), 380).stream().limit(2).toList()) {
-            graphics.drawString(font, line, 24, questY, 0xFFD6E2E8, false);
+            graphics.drawString(font, line, 24, questY, 0xFFE8EEF5, false);
             questY += 10;
         }
-        graphics.drawString(font, Component.literal("МАQAN · ЖИВОЙ МИР"), 24, 24, 0xFF8DA7B6, false);
+        graphics.drawString(font, Component.literal("МАQAN · ЖИВОЙ МИР"), 24, 24, 0xFF8292A5, false);
     }
 
     @Override public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {

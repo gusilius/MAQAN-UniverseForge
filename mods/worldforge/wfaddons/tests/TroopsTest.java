@@ -15,7 +15,7 @@ public class TroopsTest {
     public static void main(String[] a) throws Exception {
         TroopDefs d = new TroopDefs();
         d.load(Files.readString(Path.of("wf-troops/src/main/resources/data/wf_troops/wf_troops/units.json")));
-        check(d.units.size() == 23, "23 боевых архетипа " + d.units.size());
+        check(d.units.size() == 31, "31 боевой архетип, включая восемь новых специализированных подразделений: " + d.units.size());
         check(d.recruitmentBuildings.size() == d.units.size()
                 && d.units.values().stream().allMatch(u -> !d.recruitmentCost(u).isEmpty()),
                 "каждый архетип имеет здание создания и стоимость снабжения");
@@ -169,31 +169,64 @@ public class TroopsTest {
         int[] as = Formations.assign(roles, sl, null);
         check(new HashSet<>(Arrays.asList(Arrays.stream(as).boxed().toArray())).size() == 5, "места уникальны");
         check(sl.get(as[1]).z() >= sl.get(as[0]).z(), "ближний бой впереди стрелков");
+        check(Math.abs(sl.get(as[2]).x()) >= Math.abs(sl.get(as[1]).x())
+                        && Math.abs(sl.get(as[2]).x()) >= Math.abs(sl.get(as[0]).x()),
+                "автоматическая расстановка выводит кавалерию на фланг");
+        List<String> extendedRoles = List.of("siege", "support", "ranged", "melee", "cavalry");
+        int[] extended = Formations.assign(extendedRoles, sl, null);
+        check(new HashSet<>(Arrays.stream(extended).boxed().toList()).size() == extendedRoles.size(),
+                "расширенные тактические роли сохраняют уникальные UUID-слоты");
+        check(sl.get(extended[0]).z() <= sl.get(extended[2]).z()
+                        && sl.get(extended[1]).z() <= sl.get(extended[2]).z(),
+                "осадная техника и поддержка не вытесняют стрелков на переднюю линию");
 
         // отряды
         Squads sq = new Squads();
         Squads.Squad s1 = sq.create("p1", "Гвардия", List.of("a", "b", "c", "d", "e", "f"));
         check(sq.squadOf("c") == s1, "членство");
         Squads.Squad part = sq.commandUnits("p1", List.of("a", "b"), Squads.Order.move(10, 20), false);
-        check(part != s1 && part.members.size() == 2 && s1.members.size() == 4, "часть выделена в новый отряд");
-        check(part.current().kind() == Squads.Kind.MOVE && s1.current() == null, "приказ только части");
+        check(part != s1 && part.transientSelection && part.members.size() == 2 && s1.members.size() == 6,
+                "частичное RTS-выделение не меняет постоянный состав");
+        check(part.current().kind() == Squads.Kind.MOVE && sq.squadOf("a") == s1
+                        && sq.controlledMembers(s1).equals(List.of("c", "d", "e", "f")),
+                "временный приказ перехватывает только выбранных бойцов");
         Squads.Squad all = sq.commandUnits("p1", s1.members, Squads.Order.of(Squads.Kind.HOLD), false);
-        check(all == s1 && s1.current().kind() == Squads.Kind.HOLD, "весь отряд без дробления");
+        check(all == s1 && s1.current().kind() == Squads.Kind.HOLD && sq.controlledMembers(s1).size() == 6,
+                "выбор полного отряда сохраняет постоянную идентичность");
         check(sq.commandUnits("p2", List.of("a"), Squads.Order.move(0, 0), false) == null, "чужие солдаты не слушаются");
         Squads.Squad mix = sq.commandUnits("p1", List.of("a", "c"), Squads.Order.move(1, 1), false);
-        check(mix.members.size() == 2 && sq.squadOf("a") == mix && sq.squadOf("c") == mix, "сводный отряд");
+        check(mix.transientSelection && mix.members.size() == 2 && sq.squadOf("a") == s1
+                        && sq.squadOf("c") == s1 && sq.controlledMembers(s1).size() == 4,
+                "смешанный временный выбор не объединяет постоянный состав");
         check(sq.all().stream().allMatch(s -> !s.members.isEmpty()), "пустые отряды удалены");
         sq.command(mix.id, Squads.Order.move(5, 5), true);
         check(mix.queue.size() == 2, "очередь приказов (Shift)");
         sq.completeCurrent(mix.id);
         check(mix.queue.size() == 1, "приказ выполнен");
         sq.command(mix.id, Squads.Order.of(Squads.Kind.STOP), false);
-        check(mix.queue.isEmpty(), "стоп");
+        check(mix.current() != null && mix.current().kind() == Squads.Kind.STOP && sq.controlledMembers(s1).size() == 4, "стоп сохраняется до серверного исполнения");
+        sq.completeCurrent(mix.id);
+        check(sq.get(mix.id) == null && sq.controlledMembers(s1).size() == 4
+                        && s1.detachedMembers.containsAll(List.of("a", "c")),
+                "частичный приказ оставляет бойцов на новой позиции и исключает возврат в старые слоты");
+        check(sq.all().stream().noneMatch(s -> s.transientSelection), "временные выборки не попадают в публичный каталог постоянных отрядов");
+        Squads.Squad reform = sq.commandUnits("p1", List.of("a", "b"),
+                new Squads.Order(Squads.Kind.REFORM, 30, 40, ""), false);
+        check(reform != null && reform.transientSelection && reform.current().kind() == Squads.Kind.REFORM
+                        && sq.squadOf("a") == s1 && s1.members.size() == 6,
+                "перестроение является временным приказом без дробления постоянного отряда");
+        sq.completeCurrent(reform.id);
+        check(sq.get(reform.id) == null && sq.controlledMembers(s1).size() == 3
+                        && s1.detachedMembers.containsAll(List.of("a", "b", "c")),
+                "завершённое перестроение сохраняет новую позицию частично выбранных бойцов");
+        sq.command(s1.id, Squads.Order.move(50, 60), false);
+        check(s1.detachedMembers.isEmpty() && sq.controlledMembers(s1).size() == 6,
+                "новый общий приказ постоянному отряду возвращает всех бойцов под общий строй");
         Squads.Squad big = sq.create("p1", "Толпа", new ArrayList<>(java.util.stream.IntStream.range(0, 60).mapToObj(i -> "u" + i).toList()));
         check(big.members.size() == Squads.MAX_SIZE, "лимит отряда");
         sq.remove("u0");
         check(!big.members.contains("u0"), "смерть удаляет из отряда");
-        check(sq.merge(s1.id, mix.id), "слияние");
+        check(!sq.merge(s1.id, mix.id), "временная RTS-выборка не может участвовать в постоянном слиянии");
         Squads duplicateInput = new Squads();
         Squads.Squad uniqueSquad = duplicateInput.create("p1", "Unique", Arrays.asList("x", "x", "", null, "y"));
         check(uniqueSquad.members.equals(List.of("x", "y")), "создание отряда удаляет дубликаты и пустые UUID");
@@ -205,10 +238,88 @@ public class TroopsTest {
                 && donor.members.equals(List.of("d2", "d3")) && receiver.initial == 41 && donor.initial == 4,
                 "частичное слияние переносит только доступных бойцов и пропорциональные потери");
         check(!partialMerge.merge(receiver.id, donor.id), "слияние полного отряда отклоняется без потери бойцов");
+
+        Squads planMerge = new Squads();
+        Squads.Squad receiverPlan = planMerge.create("p1", "Receiver plan", List.of("r1", "r2"));
+        Squads.Squad donorPlan = planMerge.create("p1", "Donor plan", List.of("d1", "d2"));
+        planMerge.command(donorPlan.id, Squads.Order.move(80, 90), false);
+        long receiverEpoch = receiverPlan.orderGeneration();
+        planMerge.setParticipantFeedback(receiverPlan.id,
+                new Squads.MemberRef(Squads.MemberKind.TROOP, "r1"), receiverEpoch,
+                new Squads.ParticipantFeedback("COMPLETED", "", true, false, false, 0));
+        check(planMerge.merge(receiverPlan.id, donorPlan.id)
+                        && receiverPlan.current() != null && receiverPlan.current().x() == 80
+                        && receiverPlan.orderGeneration() > receiverEpoch
+                        && receiverPlan.participantFeedback.isEmpty(),
+                "слияние принимает план донора и инвалидирует обратную связь прежнего приказа");
+        Squads splitEpochs = new Squads();
+        Squads.Squad mixedSource = splitEpochs.create("p1", "Mixed source", List.of("troop-a", "troop-b"));
+        Squads.MemberRef character = new Squads.MemberRef(Squads.MemberKind.CHARACTER, "character-a");
+        Squads.MemberRef worker = new Squads.MemberRef(Squads.MemberKind.WORKER, "worker-a");
+        Squads.MemberRef external = new Squads.MemberRef(Squads.MemberKind.EXTERNAL_MOB, "external-a");
+        check(splitEpochs.addMember(mixedSource.id, character)
+                        && splitEpochs.addMember(mixedSource.id, worker)
+                        && splitEpochs.addMember(mixedSource.id, external),
+                "смешанный канонический состав допускает все типы участников");
+        splitEpochs.command(mixedSource.id, Squads.Order.move(32, 48), false);
+        long splitGeneration = mixedSource.orderGeneration();
+        mixedSource.recipientEntities.put(character, "body-character");
+        mixedSource.recipientEntities.put(worker, "body-worker");
+        mixedSource.recipientEntities.put(external, "body-external");
+        mixedSource.dispatchedParticipantOrders.put(character, "MOVE:32:48");
+        splitEpochs.setParticipantFeedback(mixedSource.id, character, splitGeneration,
+                new Squads.ParticipantFeedback("EXECUTING", "", true, true, false, 6));
+        splitEpochs.setParticipantFeedback(mixedSource.id, worker, splitGeneration,
+                new Squads.ParticipantFeedback("WAITING", "chunk", false, false, false, -1));
+        splitEpochs.setParticipantFeedback(mixedSource.id, external, splitGeneration,
+                new Squads.ParticipantFeedback("EXECUTING", "", true, true, false, 8));
+        Squads.Squad splitTarget = splitEpochs.splitRoster(mixedSource.id, List.of(character, worker, external));
+        check(splitTarget != null && splitTarget.orderGeneration() == splitGeneration
+                        && mixedSource.orderGeneration() == splitGeneration
+                        && splitTarget.current() != null && splitTarget.current().kind() == Squads.Kind.MOVE,
+                "обе части сохраняют активный план и независимый контекст поколения");
+        check(splitTarget.roster.containsAll(List.of(character, worker, external))
+                        && mixedSource.roster.equals(List.of(new Squads.MemberRef(Squads.MemberKind.TROOP, "troop-a"),
+                                new Squads.MemberRef(Squads.MemberKind.TROOP, "troop-b"))),
+                "разделение перемещает только выбранные типизированные идентификаторы");
+        check(splitTarget.recipientEntities.get(character).equals("body-character")
+                        && splitTarget.recipientEntities.get(worker).equals("body-worker")
+                        && splitTarget.recipientEntities.get(external).equals("body-external")
+                        && splitTarget.participantFeedback.get(character).generation() == splitGeneration
+                        && splitTarget.participantFeedback.get(worker).state().equals("WAITING")
+                        && splitTarget.participantFeedback.get(external).generation() == splitGeneration
+                        && splitTarget.dispatchedParticipantOrders.containsKey(character),
+                "разделение переносит адреса тел, статусы и отметки диспетчеризации");
+        splitEpochs.setParticipantFeedback(splitTarget.id, character, splitGeneration - 1,
+                new Squads.ParticipantFeedback("COMPLETED", "late", true, false, false, 0));
+        check(splitTarget.participantFeedback.get(character).state().equals("EXECUTING"),
+                "старое подтверждение не принимается новой частью отряда");
+        splitEpochs.setParticipantFeedback(mixedSource.id, character, splitGeneration,
+                new Squads.ParticipantFeedback("COMPLETED", "old owner", true, false, false, 0));
+        check(!mixedSource.participantFeedback.containsKey(character),
+                "старый владелец больше не принимает подтверждения перемещённого участника");
+        check(!splitEpochs.claimParticipantOrder(mixedSource.id, character, "MOVE:32:48"),
+                "старый владелец не может повторно отправить приказ перемещённому участнику");
+
         String json = sq.toJson();
         Squads sq2 = new Squads();
         sq2.fromJson(json);
         check(sq2.all().size() == sq.all().size() && sq2.get(s1.id).members.equals(s1.members), "сохранение/загрузка");
+        Squads detachedPersistence = new Squads();
+        Squads.Squad detachedSquad = detachedPersistence.create("owner", "Detached", List.of("d-a", "d-b", "d-c"));
+        Squads.Squad detachedOrder = detachedPersistence.commandUnits("owner", List.of("d-a"),
+                Squads.Order.move(9, 12), false);
+        detachedPersistence.completeCurrent(detachedOrder.id);
+        Squads detachedRestored = new Squads();
+        detachedRestored.fromJson(detachedPersistence.toJson());
+        Squads.Squad restoredDetached = detachedRestored.get(detachedSquad.id);
+        check(restoredDetached != null && restoredDetached.detachedMembers.contains("d-a")
+                        && detachedRestored.controlledMembers(restoredDetached).equals(List.of("d-b", "d-c")),
+                "частичный приказ сохраняет новое положение и detached-состояние после загрузки");
+        detachedRestored.command(restoredDetached.id, Squads.Order.move(20, 25), false);
+        check(restoredDetached.detachedMembers.isEmpty()
+                        && detachedRestored.controlledMembers(restoredDetached).size() == 3,
+                "общий приказ после загрузки снова собирает постоянный отряд");
         check(sq2.create("p1", "", List.of("zz")).id.compareTo("s") > 0 && sq2.get("s" + 99) == null, "счётчик продолжается");
         check(sq.viewJson("p1").startsWith("[{"), "view");
 
@@ -225,14 +336,81 @@ public class TroopsTest {
         Squads orderPersistence = new Squads();
         Squads.Squad ordered = orderPersistence.create("p1", "Persistent", List.of("unit-a"));
         orderPersistence.command(ordered.id, Squads.Order.move(12.5, -7.25), false);
-        orderPersistence.command(ordered.id, new Squads.Order(Squads.Kind.ATTACK, 0, 0, "00000000-0000-0000-0000-000000000001"), true);
+        long firstGeneration = ordered.orderGeneration();
+        orderPersistence.command(ordered.id, Squads.Order.move(13.5, -8.25), false);
+        check(ordered.orderGeneration() == firstGeneration + 1
+                        && ordered.current().x() == 13.5,
+                "каждый новый немедленный приказ получает новое поколение");
+        firstGeneration = ordered.orderGeneration();
+        Squads.MemberRef generationMember = new Squads.MemberRef(Squads.MemberKind.TROOP, "unit-a");
+        orderPersistence.setParticipantFeedback(ordered.id, generationMember, firstGeneration,
+                new Squads.ParticipantFeedback("EXECUTING", "", true, true, false, 4));
+        orderPersistence.command(ordered.id,
+                new Squads.Order(Squads.Kind.ATTACK, 0, 0, "00000000-0000-0000-0000-000000000001"), true);
+        check(ordered.orderGeneration() == firstGeneration,
+                "добавление команды в очередь не меняет поколение активного приказа");
+        orderPersistence.setParticipantFeedback(ordered.id, generationMember, firstGeneration,
+                new Squads.ParticipantFeedback("COMPLETED", "ответ активного приказа", true, false, false, 0));
+        check(ordered.participantFeedback.get(generationMember).state().equals("COMPLETED"),
+                "очередь не инвалидирует подтверждение ещё активного приказа");
+        orderPersistence.completeCurrent(ordered.id);
+        long secondGeneration = ordered.orderGeneration();
+        check(secondGeneration > firstGeneration && ordered.current().kind() == Squads.Kind.ATTACK,
+                "переход к следующей команде повышает поколение");
+        orderPersistence.setParticipantFeedback(ordered.id, generationMember, firstGeneration,
+                new Squads.ParticipantFeedback("COMPLETED", "late", true, false, false, 0));
+        check(!ordered.participantFeedback.containsKey(generationMember),
+                "поздний ответ после перехода очереди отбрасывается");
+        orderPersistence.setParticipantFeedback(ordered.id, generationMember, secondGeneration,
+                new Squads.ParticipantFeedback("EXECUTING", "", true, true, false, 2));
+        check(ordered.participantFeedback.get(generationMember).generation() == secondGeneration,
+                "ответ актуального поколения принимается и маркируется");
         Squads orderRestored = new Squads();
         orderRestored.fromJson(orderPersistence.toJson());
-        check(orderRestored.get(ordered.id).queue.size() == 2
-                && orderRestored.get(ordered.id).current().kind() == Squads.Kind.MOVE
-                && orderRestored.get(ordered.id).current().x() == 12.5
-                && orderRestored.get(ordered.id).queue.peekLast().target().endsWith("0001"),
-                "сохранение и восстановление очереди приказов отряда");
+        check(orderRestored.get(ordered.id).orderGeneration() == secondGeneration,
+                "поколение активного приказа сохраняется и восстанавливается");
+        check(orderRestored.get(ordered.id).queue.size() == 1
+                && orderRestored.get(ordered.id).current().kind() == Squads.Kind.ATTACK
+                && orderRestored.get(ordered.id).current().target().endsWith("0001"),
+                "сохранение и восстановление активного приказа и очереди отряда");
+
+        Squads completion = new Squads();
+        Squads.Squad mixedCompletion = completion.create("owner", "Mixed completion", List.of("soldier-a"));
+        Squads.MemberRef completionNpc = new Squads.MemberRef(Squads.MemberKind.CHARACTER, "npc-a");
+        Squads.MemberRef completionWorker = new Squads.MemberRef(Squads.MemberKind.WORKER, "worker-a");
+        Squads.MemberRef completionMob = new Squads.MemberRef(Squads.MemberKind.EXTERNAL_MOB, "mob-a");
+        completion.addMember(mixedCompletion.id, completionNpc);
+        completion.addMember(mixedCompletion.id, completionWorker);
+        completion.addMember(mixedCompletion.id, completionMob);
+        completion.command(mixedCompletion.id, Squads.Order.move(40, 50), false);
+        long moveGeneration = mixedCompletion.orderGeneration();
+        completion.setParticipantFeedback(mixedCompletion.id, completionNpc, moveGeneration,
+                new Squads.ParticipantFeedback("COMPLETED", "", true, false, false, 0));
+        completion.setParticipantFeedback(mixedCompletion.id, completionWorker, moveGeneration,
+                new Squads.ParticipantFeedback("EXECUTING", "", true, true, false, 5));
+        completion.setParticipantFeedback(mixedCompletion.id, completionMob, moveGeneration,
+                new Squads.ParticipantFeedback("COMPLETED", "", true, false, false, 0));
+        check(!completion.nonTroopParticipantsComplete(mixedCompletion, Squads.Kind.MOVE),
+                "смешанный приказ MOVE ждёт незавершённого рабочего");
+        completion.setParticipantFeedback(mixedCompletion.id, completionWorker, moveGeneration,
+                new Squads.ParticipantFeedback("COMPLETED", "", true, false, false, 0));
+        check(completion.nonTroopParticipantsComplete(mixedCompletion, Squads.Kind.MOVE),
+                "смешанный MOVE завершён только после подтверждения всех трёх адаптеров");
+        completion.command(mixedCompletion.id, new Squads.Order(Squads.Kind.ATTACK, 0, 0,
+                "00000000-0000-0000-0000-000000000001"), false);
+        long attackGeneration = mixedCompletion.orderGeneration();
+        completion.setParticipantFeedback(mixedCompletion.id, completionNpc, attackGeneration,
+                new Squads.ParticipantFeedback("COMPLETED", "", true, false, false, 0));
+        completion.setParticipantFeedback(mixedCompletion.id, completionMob, attackGeneration,
+                new Squads.ParticipantFeedback("COMPLETED", "", true, false, false, 0));
+        completion.setParticipantFeedback(mixedCompletion.id, completionWorker, attackGeneration,
+                new Squads.ParticipantFeedback("IDLE", "Рабочий не боевой участник", true, false, false, -1));
+        check(completion.nonTroopParticipantsComplete(mixedCompletion, Squads.Kind.ATTACK),
+                "ATTACK не блокируется рабочим, которому боевой приказ не назначается");
+        completion.setParticipantFeedback(mixedCompletion.id, completionMob, attackGeneration,
+                new Squads.ParticipantFeedback("WAITING", "чанк выгружен", false, false, false, -1));
+        check(!completion.nonTroopParticipantsComplete(mixedCompletion, Squads.Kind.ATTACK),
+                "выгруженный внешний моб не считается завершившим приказ");
         Squads damagedOrders = new Squads();
         damagedOrders.fromJson("{\"squads\":[{\"id\":\"s1\",\"owner\":\"p1\",\"members\":[\"u1\"],\"queue\":[null,7,{\"kind\":\"UNKNOWN\"},{\"kind\":\"MOVE\",\"x\":4,\"z\":5}]}]}");
         check(damagedOrders.get("s1").queue.size() == 1 && damagedOrders.get("s1").current().x() == 4,
@@ -333,11 +511,14 @@ public class TroopsTest {
         cam.setZoom(1000); check(cam.zoom == CameraRig.MAX_ZOOM, "ползунок ограничен максимальной дистанцией");
         cam.setZoom(Double.NaN); check(cam.zoom == CameraRig.MAX_ZOOM, "некорректное значение дистанции игнорируется");
         cam.focusOn(1000, 1000); cam.clamp(0, 0);
-        check(Math.hypot(cam.fx, cam.fz) <= cam.leash + 1e-6, "привязь к игроку");
+        check(Math.hypot(cam.fx, cam.fz) <= cam.effectiveLeash() + 1e-6, "привязь к игроку с учётом радиуса текущего режима камеры");
         cam.rotate(400, 500); check(cam.pitch == CameraRig.MAX_PITCH && Math.abs(cam.yaw) < 360, "поворот и наклон ограничены");
-        cam.cycle(); check(cam.view == CameraRig.View.TACTICS && cam.pitch == CameraRig.View.TACTICS.pitch, "переход со стратегической камеры на изометрическую");
-        cam.cycle(); check(cam.view == CameraRig.View.FREE && cam.pitch == CameraRig.View.FREE.pitch, "переход на свободную камеру");
-        cam.cycle(); check(cam.view == CameraRig.View.SKY && cam.pitch == CameraRig.View.SKY.pitch, "возврат к стратегической камере");
+        cam.cycle(); for (int i = 0; i < 100; i++) cam.updateTransition(0.1);
+        check(cam.view == CameraRig.View.TACTICS && Math.abs(cam.pitch - CameraRig.View.TACTICS.pitch) < 1e-6, "плавный переход со стратегической камеры на изометрическую");
+        cam.cycle(); for (int i = 0; i < 100; i++) cam.updateTransition(0.1);
+        check(cam.view == CameraRig.View.FREE && Math.abs(cam.pitch - CameraRig.View.FREE.pitch) < 1e-6, "плавный переход на свободную камеру");
+        cam.cycle(); for (int i = 0; i < 100; i++) cam.updateTransition(0.1);
+        check(cam.view == CameraRig.View.TOP_DOWN && Math.abs(cam.pitch - CameraRig.View.TOP_DOWN.pitch) < 1e-6, "переход к виду сверху без сброса состояния отрядов");
         double[] es = CameraRig.edgeScroll(2, 300, 1600, 900);
         check(es[0] == -1 && es[1] == 0, "скролл у левого края");
         check(CameraRig.edgeScroll(800, 450, 1600, 900)[0] == 0, "в центре не скроллит");
@@ -360,7 +541,7 @@ public class TroopsTest {
         check(parsed.size() == 1 && parsed.get(0).sz() == 4 && parsed.get(0).cost().get("wood") == 8, "разбор списка зданий");
 
         // призыв из армии и жалованье
-        check(d.validate().isEmpty() && d.armyMap.size() == 6, "army_map в данных " + d.armyMap);
+        check(d.validate().isEmpty() && d.armyMap.size() == 7 && "scout".equals(d.armyMap.get("scout")), "army_map includes the canonical scout mapping " + d.armyMap);
         Map<String, Integer> army = new LinkedHashMap<>(); army.put("levy", 400); army.put("spear", 95); army.put("archer", 30); army.put("siege", 5);
         Muster.Plan pl = Muster.plan(army, 50, d.armyTypes());
         check(pl.total() == 50 && pl.soldiers().get("levy_spear") == 40 && pl.soldiers().get("pikeman") == 9 && pl.soldiers().get("archer") == 1, "план призыва " + pl.soldiers());
@@ -421,9 +602,16 @@ public class TroopsTest {
         ms.morale = 0.3; ms.routed = true;
         Squads sm2 = new Squads(); sm2.fromJson(sm.toJson());
         Squads.Squad ms2 = sm2.get(ms.id);
-        check(ms2.initial == 4 && Math.abs(ms2.morale - 0.3) < 1e-9 && ms2.routed, "мораль сохраняется");
+        check(ms2 != null && ms2.initial == 4 && Math.abs(ms2.morale - 0.3) < 1e-9 && ms2.routed,
+                "состав и мораль сохраняются: restored=" + (ms2 != null)
+                        + ", initial=" + (ms2 == null ? -1 : ms2.initial)
+                        + ", morale=" + (ms2 == null ? -1 : ms2.morale)
+                        + ", routed=" + (ms2 != null && ms2.routed)
+                        + ", json=" + sm.toJson());
         Squads.Squad part2 = sm.commandUnits("p", List.of("a"), Squads.Order.move(1, 1), false);
-        check(part2.morale == 0.3 && part2.routed && ms.initial == 3, "часть отряда наследует мораль, состав пересчитан " + ms.initial);
+        check(part2.morale == 0.3 && part2.routed && ms.initial == 4 && ms.members.size() == 4
+                        && sm.squadOf("a") == ms && sm.controlledMembers(ms).size() == 3,
+                "временный RTS-приказ наследует мораль и не меняет постоянный состав");
 
         Squads patrols=new Squads();
         Squads.Squad patrol=patrols.create("p","Patrol",List.of("u1","u2"));
@@ -432,25 +620,49 @@ public class TroopsTest {
         check(patrol.patrolOriginX==10&&patrol.patrolOriginZ==20,
                 "патруль фиксирует исходную позицию отряда");
         patrols.completeCurrent(patrol.id);
-        check(patrol.queue.peekFirst()!=null&&patrol.queue.peekFirst().kind()==Squads.Kind.PATROL
-                        &&patrol.queue.peekFirst().x()==10&&patrol.queue.peekFirst().z()==20
-                        &&patrol.patrolReturning,
-                "после достижения конца патруль возвращается к сохранённому началу");
-        Squads patrolRestore=new Squads();patrolRestore.fromJson(patrols.toJson());
+        Squads.Order returnLeg = patrol.queue.peekFirst();
+        System.out.println("PATROL_DEBUG returning=" + patrol.patrolReturning
+                + " queueSize=" + patrol.queue.size()
+                + " firstKind=" + (returnLeg == null ? "null" : returnLeg.kind().name())
+                + " firstX=" + (returnLeg == null ? "null" : Double.toString(returnLeg.x()))
+                + " firstZ=" + (returnLeg == null ? "null" : Double.toString(returnLeg.z()))
+                + " originX=" + patrol.patrolOriginX + " originZ=" + patrol.patrolOriginZ);
+        check(returnLeg != null && returnLeg.kind() == Squads.Kind.PATROL
+                        && returnLeg.x() == 10 && returnLeg.z() == 20 && patrol.patrolReturning,
+                "PATROL_RETURN_LEG must target saved origin (ASCII diagnostics above)");
+        String patrolJson=patrols.toJson();
+        Squads patrolRestore=new Squads();patrolRestore.fromJson(patrolJson);
         Squads.Squad restoredPatrol=patrolRestore.get(patrol.id);
+        System.out.println("PATROL_RESTORE_DEBUG exists="+(restoredPatrol!=null)
+                +" jsonHasReturning="+patrolJson.contains("\"patrolReturning\":true")
+                +" returning="+(restoredPatrol!=null&&restoredPatrol.patrolReturning)
+                +" originX="+(restoredPatrol==null?"null":Double.toString(restoredPatrol.patrolOriginX))
+                +" originZ="+(restoredPatrol==null?"null":Double.toString(restoredPatrol.patrolOriginZ))
+                +" queueSize="+(restoredPatrol==null?-1:restoredPatrol.queue.size()));
         check(restoredPatrol!=null&&restoredPatrol.patrolReturning
                         &&restoredPatrol.patrolOriginX==10&&restoredPatrol.patrolOriginZ==20,
-                "состояние патруля сохраняется между загрузками");
+                "PATROL_RESTORE_STATE must preserve returning and origin");
         patrolRestore.completeCurrent(patrol.id);
-        check(restoredPatrol.queue.peekFirst()!=null&&restoredPatrol.queue.peekFirst().x()==30
-                        &&restoredPatrol.queue.peekFirst().z()==40&&!restoredPatrol.patrolReturning,
-                "патруль после возврата снова идёт к конечной точке");
+        Squads.Order nextLeg=restoredPatrol==null?null:restoredPatrol.queue.peekFirst();
+        System.out.println("PATROL_NEXT_DEBUG returning="+(restoredPatrol!=null&&restoredPatrol.patrolReturning)
+                +" kind="+(nextLeg==null?"null":nextLeg.kind().name())
+                +" x="+(nextLeg==null?"null":Double.toString(nextLeg.x()))
+                +" z="+(nextLeg==null?"null":Double.toString(nextLeg.z())));
+        check(nextLeg!=null&&nextLeg.kind()==Squads.Kind.PATROL&&nextLeg.x()==30
+                        &&nextLeg.z()==40&&!restoredPatrol.patrolReturning,
+                "PATROL_NEXT_LEG must return to destination after origin");
 
         // укрепления
         Forts fs = new Forts();
         Forts.Fort fort = fs.create("Тестовая", "p1", "", "minecraft:overworld", 100, 100, 16, 2);
         check(fort.wallMax == 200 + 160 + 100 && fort.wall == fort.wallMax, "стена по размеру " + fort.wallMax);
         check(fort.hostileTo("p2", "red") && !fort.hostileTo("p1", "") && !fort.hostileTo("p2", ""), "враждебность: частные владельцы мирные, государства враждебны");
+        Forts.Fort testFort = fs.create("Тестовая осада", "wf_ai_test_bot_player", "wf_ai_test:player",
+                "minecraft:overworld", 0, 0, 18, 4);
+        check(testFort.hostileTo("player", "wf_ai_test:player")
+                        && !testFort.hostileTo("wf_ai_test_bot_player", "wf_ai_test:player")
+                        && !testFort.hostileTo("player", "campaign:player"),
+                "изолированный бой различает стороны, не меняя правила обычных миров");
         Forts.Fort bandit = fs.create("Лагерь", "", "", "minecraft:overworld", 0, 0, 10, 1);
         check(bandit.hostileTo("p1", "") && bandit.hostileTo("p9", "red"), "бандитский лагерь враждебен всем");
         Forts.Fort realmFort = fs.create("Замок", "p1", "red", "minecraft:overworld", 0, 0, 12, 3);

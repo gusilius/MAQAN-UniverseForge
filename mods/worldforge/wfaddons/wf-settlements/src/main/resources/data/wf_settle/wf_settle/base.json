@@ -187,6 +187,9 @@
     },
     "brewer": {
       "name": "Пивовар"
+    },
+    "camel_handler": {
+      "name": "Погонщик верблюдов"
     }
   },
   "buildings": {
@@ -371,13 +374,14 @@
         "barracks"
       ],
       "jobs": {
+        "hunter": 2,
         "trainer": 1
       },
       "upkeep": 0.8,
       "description": "Площадка подготовки стрелков и обучения военному делу."
     },
     "stable": {
-      "name": "Конюшня",
+      "name": "Конюшня (лошади)",
       "category": "military",
       "cost": {
         "wood": 40,
@@ -2329,6 +2333,32 @@
         "food_processing": 1,
         "social_hub": 1
       }
+    },
+    "camel_stable": {
+      "name": "Верблюжья конюшня",
+      "category": "military",
+      "jobs": {
+        "camel_handler": 2
+      },
+      "description": "Отдельное хозяйство для содержания, ухода и подготовки верблюдов и верблюжьих подразделений."
+    },
+    "field_infirmary": {
+      "name": "Полевой лазарет",
+      "category": "military",
+      "jobs": {
+        "healer": 2,
+        "trainer": 1
+      },
+      "description": "Подготовка лекарей и обслуживание полевых медицинских подразделений."
+    },
+    "command_post": {
+      "name": "Командный двор",
+      "category": "military",
+      "jobs": {
+        "guard": 1,
+        "trainer": 1
+      },
+      "description": "Подготовка знаменосцев и командного сопровождения подразделений."
     }
   }
 }

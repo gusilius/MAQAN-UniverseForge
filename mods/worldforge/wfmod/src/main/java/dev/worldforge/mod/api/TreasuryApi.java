@@ -22,9 +22,14 @@ public final class TreasuryApi {
 
     private TreasuryApi() { }
 
-    /** Kept for addon binary/source compatibility; new providers should use TreasuryService accounts. */
-    @Deprecated public static synchronized void register(String id, Provider provider) {
+    /** Registers a compatibility provider for addons that still expose legacy treasury balances. */
+    public static synchronized void registerProvider(String id, Provider provider) {
         if (id != null && provider != null) PROVIDERS.put(id, provider);
+    }
+
+    /** Kept for addon binary/source compatibility; prefer {@link #registerProvider(String, Provider)}. */
+    @Deprecated public static synchronized void register(String id, Provider provider) {
+        registerProvider(id, provider);
     }
 
     /** Test-only reset. Runtime world loading replaces the service from its persisted ledger. */

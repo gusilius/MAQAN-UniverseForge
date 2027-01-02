@@ -7,7 +7,7 @@ import dev.worldforge.origins.OriginDefs;
 import dev.worldforge.origins.Origins;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
-import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -49,8 +49,25 @@ public class OriginsMod {
     public static final Origins ORIGINS = new Origins(DEFS);
     private static long ticks;
 
-    public OriginsMod() {
-        FMLJavaModLoadingContext.get().getModEventBus().addListener((FMLCommonSetupEvent e) -> e.enqueueWork(ORIGINS::publish));
+    public OriginsMod(FMLJavaModLoadingContext context) {
+        context.getModEventBus().addListener((FMLCommonSetupEvent e) -> e.enqueueWork(ORIGINS::publish));
+        dev.worldforge.people.FamilyPlanning.registerBirthHeritage((mother, father, childId, year, worldDay, worldSeed) -> {
+            if (mother == null || father == null || childId == null || childId.isBlank()) return;
+            String childOwner = "n:" + childId;
+            String motherOwner = "n:" + mother.id;
+            String fatherOwner = "n:" + father.id;
+            long seed = 0x4D4151414E4L ^ year ^ worldDay
+                    ^ ((long) mother.globalId.hashCode() << 32) ^ father.globalId.hashCode()
+                    ^ childId.hashCode();
+            try {
+                // Ordinary phenotype/trait inheritance runs for every birth. The rare
+                // mixed-race overlay remains an additional, independent 1-in-500 event.
+                ORIGINS.inheritBiologyFromParents(childOwner, motherOwner, fatherOwner, seed);
+                ORIGINS.inheritChild(childOwner, motherOwner, fatherOwner, seed);
+            } catch (RuntimeException ex) {
+                LOGGER.warn("wf_origins: не удалось применить редкое наследие ребёнка {}: {}", childId, ex.toString());
+            }
+        });
         MinecraftForge.EVENT_BUS.register(this);
     }
 
@@ -114,7 +131,7 @@ public class OriginsMod {
     public void onBreak(BlockEvent.BreakEvent e) {
         if (!(e.getPlayer() instanceof ServerPlayer p)) return;
         BlockState st = e.getState();
-        String id = BuiltInRegistries.BLOCK.getKey(st.getBlock()).getPath();
+        String id = ForgeRegistries.BLOCKS.getKey(st.getBlock()).getPath();
         if (id.endsWith("_ore") || id.equals("ancient_debris")) work(p, "miner", 2);
         else if (id.endsWith("_log") || id.endsWith("_stem")) work(p, "woodcutter", 1);
         else if (st.getBlock() instanceof net.minecraft.world.level.block.CropBlock c && c.isMaxAge(st)) work(p, "farmer", 1);
@@ -123,7 +140,7 @@ public class OriginsMod {
     @SubscribeEvent
     public void onCraft(PlayerEvent.ItemCraftedEvent e) {
         if (!(e.getEntity() instanceof ServerPlayer p)) return;
-        String id = BuiltInRegistries.ITEM.getKey(e.getCrafting().getItem()).getPath();
+        String id = ForgeRegistries.ITEMS.getKey(e.getCrafting().getItem()).getPath();
         if (id.endsWith("_sword") || id.endsWith("_axe") || id.endsWith("_pickaxe") || id.endsWith("_helmet") || id.endsWith("_chestplate") || id.endsWith("_leggings") || id.endsWith("_boots")) work(p, "smith", 3);
     }
 
@@ -137,6 +154,14 @@ public class OriginsMod {
                 .then(Commands.literal("info").executes(c -> show(c.getSource())))
                 .then(Commands.literal("retrain").executes(c -> act(c.getSource(), "retrain", "")))
                 .then(Commands.literal("race").then(Commands.argument("id", StringArgumentType.word()).executes(c -> act(c.getSource(), "race", StringArgumentType.getString(c, "id")))))
+                .then(Commands.literal("custom")
+                        .then(Commands.argument("base", StringArgumentType.word())
+                                .then(Commands.argument("name", StringArgumentType.greedyString())
+                                        .executes(c -> act(c.getSource(), "custom",
+                                                StringArgumentType.getString(c, "base") + "|" + StringArgumentType.getString(c, "name"))))))
+                .then(Commands.literal("biology")
+                        .then(Commands.argument("profile", StringArgumentType.greedyString())
+                                .executes(c -> act(c.getSource(), "biology", StringArgumentType.getString(c, "profile")))))
                 .then(Commands.literal("class").then(Commands.argument("id", StringArgumentType.word()).executes(c -> act(c.getSource(), "class", StringArgumentType.getString(c, "id")))))
                 .then(Commands.literal("learn").then(Commands.argument("id", StringArgumentType.word()).executes(c -> act(c.getSource(), "learn", StringArgumentType.getString(c, "id")))))
                 .then(Commands.literal("drop").then(Commands.argument("id", StringArgumentType.word()).executes(c -> act(c.getSource(), "drop", StringArgumentType.getString(c, "id")))))
@@ -205,6 +230,25 @@ public class OriginsMod {
                         String message;
                         switch (what) {
                             case "race" -> { ok = ORIGINS.setRace(o, id); message = "Раса выбрана."; }
+                            case "custom" -> {
+                                int split = id.indexOf('|');
+                                if (split <= 0 || split == id.length() - 1) {
+                                    ok = false; message = "Формат: /wforigin custom <базовая_раса> <имя>";
+                                } else {
+                                    String base = id.substring(0, split);
+                                    String name = id.substring(split + 1);
+                                    ok = ORIGINS.createCustomRace(o, base, name, Map.of(), List.of(), List.of());
+                                    message = ok ? "Собственное происхождение создано на основе " + base + "." : ORIGINS.lastError;
+                                }
+                            }
+                            case "biology" -> {
+                                String[] values = id.split(",", -1);
+                                ok = values.length == 5 && ORIGINS.setCustomBiology(o, values[0].trim(), values[1].trim(),
+                                        values[2].trim(), values[3].trim(), values[4].trim());
+                                message = ok ? "Биологический профиль собственного вида сохранён."
+                                        : values.length == 5 ? ORIGINS.lastError
+                                        : "Формат: /wforigin biology <body,cover,move,sense,habitat>";
+                            }
                             case "class" -> { ok = ORIGINS.chooseClass(o, id); message = "Класс выбран."; }
                             case "learn" -> { ok = ORIGINS.learn(o, id); message = "Профессия изучена."; }
                             case "retrain" -> {

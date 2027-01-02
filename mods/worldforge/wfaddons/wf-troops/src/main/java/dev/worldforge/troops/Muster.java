@@ -15,7 +15,7 @@ public final class Muster {
     /** Соответствие типов армии типам солдат; если в units.json нет, берутся эти. */
     public static Map<String, String> defaultMap() {
         Map<String, String> m = new LinkedHashMap<>();
-        m.put("levy", "levy_spear"); m.put("spear", "pikeman"); m.put("archer", "archer"); m.put("cavalry", "light_cavalry"); m.put("knight", "knight"); m.put("siege", "ram");
+        m.put("levy", "levy_spear"); m.put("spear", "pikeman"); m.put("archer", "archer"); m.put("cavalry", "light_cavalry"); m.put("knight", "knight"); m.put("siege", "ram"); m.put("scout", "scout");
         return m;
     }
 

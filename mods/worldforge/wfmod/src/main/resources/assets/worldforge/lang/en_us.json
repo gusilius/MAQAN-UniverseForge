@@ -2,5 +2,6 @@
   "generator.worldforge.planetos": "WorldForge: Planetos",
   "key.worldforge.map": "Open political map",
   "key.worldforge.minimap": "Toggle minimap",
+  "key.worldforge.admin_objects": "World-object admin workbench (F7)",
   "key.categories.worldforge": "WorldForge"
 }

@@ -15,7 +15,7 @@ public final class Schematic {
     public final int[] cells;
     public final String format;
 
-    Schematic(String format, int sx, int sy, int sz, List<String> palette, int[] cells) {
+    public Schematic(String format, int sx, int sy, int sz, List<String> palette, int[] cells) {
         this.format = format; this.sx = sx; this.sy = sy; this.sz = sz; this.palette = palette; this.cells = cells;
     }
 
@@ -26,6 +26,181 @@ public final class Schematic {
     }
 
     public int index(int x, int y, int z) { return x + z * sx + y * sx * sz; }
+
+    /** Returns the exact palette state at a local coordinate, including mod namespace and properties. */
+    public String stateAt(int x, int y, int z) {
+        checkPosition(x, y, z);
+        return palette.get(cells[index(x, y, z)]);
+    }
+
+    /** Immutable editor operation: place/replace one exact registry state in the schematic. */
+    public Schematic withBlockState(int x, int y, int z, String state) {
+        checkPosition(x, y, z);
+        if (state == null || state.isBlank()) throw new IllegalArgumentException("Block state is empty");
+        List<String> nextPalette = new ArrayList<>(palette);
+        int paletteIndex = nextPalette.indexOf(state);
+        if (paletteIndex < 0) {
+            paletteIndex = nextPalette.size();
+            nextPalette.add(state);
+        }
+        int[] nextCells = cells.clone();
+        nextCells[index(x, y, z)] = paletteIndex;
+        return new Schematic(format, sx, sy, sz, nextPalette, nextCells);
+    }
+
+    /** Immutable editor operation: erase one cell to air without shifting other coordinates. */
+    public Schematic withoutBlock(int x, int y, int z) {
+        checkPosition(x, y, z);
+        List<String> nextPalette = new ArrayList<>(palette);
+        int air = -1;
+        for (int i = 0; i < nextPalette.size(); i++) {
+            if (isAir(nextPalette.get(i))) { air = i; break; }
+        }
+        if (air < 0) {
+            air = nextPalette.size();
+            nextPalette.add("minecraft:air");
+        }
+        int[] nextCells = cells.clone();
+        nextCells[index(x, y, z)] = air;
+        return new Schematic(format, sx, sy, sz, nextPalette, nextCells);
+    }
+
+    /** Returns a copy containing only the inclusive vertical layer range [fromY, toY]. */
+    public Schematic onlyLayers(int fromY, int toY) {
+        if (fromY < 0 || toY < fromY || toY >= sy)
+            throw new IndexOutOfBoundsException("Schematic layer range " + fromY + ".." + toY);
+        List<String> nextPalette = new ArrayList<>(palette);
+        int air = airIndex(nextPalette);
+        int[] nextCells = cells.clone();
+        int layerSize = sx * sz;
+        for (int y = 0; y < sy; y++) {
+            if (y >= fromY && y <= toY) continue;
+            Arrays.fill(nextCells, y * layerSize, (y + 1) * layerSize, air);
+        }
+        return new Schematic(format, sx, sy, sz, nextPalette, nextCells);
+    }
+
+    /** Replace every exact matching block state in a cuboid (inclusive coordinates). */
+    public Schematic replaceBox(int x1, int y1, int z1, int x2, int y2, int z2,
+                                String expectedState, String replacementState) {
+        checkBox(x1, y1, z1, x2, y2, z2);
+        if (expectedState == null || replacementState == null || replacementState.isBlank())
+            throw new IllegalArgumentException("Block states must be provided");
+        List<String> nextPalette = new ArrayList<>(palette);
+        int replacement = nextPalette.indexOf(replacementState);
+        if (replacement < 0) {
+            replacement = nextPalette.size();
+            nextPalette.add(replacementState);
+        }
+        int[] nextCells = cells.clone();
+        for (int y = y1; y <= y2; y++) for (int z = z1; z <= z2; z++) for (int x = x1; x <= x2; x++) {
+            int at = index(x, y, z);
+            if (palette.get(cells[at]).equals(expectedState)) nextCells[at] = replacement;
+        }
+        return new Schematic(format, sx, sy, sz, nextPalette, nextCells);
+    }
+
+    /** Clear an inclusive cuboid while preserving dimensions and all cells outside it. */
+    public Schematic clearBox(int x1, int y1, int z1, int x2, int y2, int z2) {
+        checkBox(x1, y1, z1, x2, y2, z2);
+        List<String> nextPalette = new ArrayList<>(palette);
+        int air = airIndex(nextPalette);
+        int[] nextCells = cells.clone();
+        for (int y = y1; y <= y2; y++) for (int z = z1; z <= z2; z++)
+            Arrays.fill(nextCells, index(x1, y, z), index(x2, y, z) + 1, air);
+        return new Schematic(format, sx, sy, sz, nextPalette, nextCells);
+    }
+
+    private static int airIndex(List<String> palette) {
+        for (int i = 0; i < palette.size(); i++) if (isAir(palette.get(i))) return i;
+        int air = palette.size();
+        palette.add("minecraft:air");
+        return air;
+    }
+
+    private void checkBox(int x1, int y1, int z1, int x2, int y2, int z2) {
+        checkPosition(x1, y1, z1);
+        checkPosition(x2, y2, z2);
+        if (x2 < x1 || y2 < y1 || z2 < z1) throw new IllegalArgumentException("Invalid schematic cuboid");
+    }
+
+    /** Returns a copy containing only the selected vertical layer; all other cells become air. */
+    public Schematic onlyLayer(int y) {
+        if (y < 0 || y >= sy) throw new IndexOutOfBoundsException("Layer y=" + y);
+        List<String> nextPalette = new ArrayList<>(palette);
+        int air = -1;
+        for (int i = 0; i < nextPalette.size(); i++) {
+            if (isAir(nextPalette.get(i))) { air = i; break; }
+        }
+        if (air < 0) {
+            air = nextPalette.size();
+            nextPalette.add("minecraft:air");
+        }
+        int[] nextCells = cells.clone();
+        int layerSize = sx * sz;
+        for (int layer = 0; layer < sy; layer++) {
+            if (layer == y) continue;
+            Arrays.fill(nextCells, layer * layerSize, (layer + 1) * layerSize, air);
+        }
+        return new Schematic(format, sx, sy, sz, nextPalette, nextCells);
+    }
+
+    private void checkPosition(int x, int y, int z) {
+        if (x < 0 || y < 0 || z < 0 || x >= sx || y >= sy || z >= sz)
+            throw new IndexOutOfBoundsException("Schematic position " + x + "," + y + "," + z);
+    }
+
+    /** A non-air blueprint cell that differs from the inspected physical structure. */
+    public record Difference(int x, int y, int z, String expected, String actual) {
+        public boolean missing() { return isAir(actual); }
+    }
+
+    /** Difference kind for a full volume audit. EXTRA is diagnostic only and never authorizes demolition. */
+    public enum DifferenceKind { MISSING, WRONG_STATE, EXTRA }
+
+    public record VolumeDifference(int x, int y, int z, DifferenceKind kind,
+                                   String expected, String actual) {}
+
+    /**
+     * Audit every cell, including unexpected blocks in blueprint-air cells.
+     * This is read-only: callers must not translate EXTRA into a demolition order automatically.
+     */
+    public List<VolumeDifference> auditVolume(Schematic placed) {
+        if (placed == null) throw new IllegalArgumentException("Placed schematic is required");
+        if (sx != placed.sx || sy != placed.sy || sz != placed.sz)
+            throw new IllegalArgumentException("Schematic dimensions differ");
+        List<VolumeDifference> differences = new ArrayList<>();
+        for (int y = 0; y < sy; y++) for (int z = 0; z < sz; z++) for (int x = 0; x < sx; x++) {
+            String expected = stateAt(x, y, z);
+            String actual = placed.stateAt(x, y, z);
+            boolean expectedAir = isAir(expected), actualAir = isAir(actual);
+            if (expectedAir && actualAir) continue;
+            if (expectedAir) differences.add(new VolumeDifference(x, y, z, DifferenceKind.EXTRA, expected, actual));
+            else if (actualAir) differences.add(new VolumeDifference(x, y, z, DifferenceKind.MISSING, expected, actual));
+            else if (!expected.equals(actual))
+                differences.add(new VolumeDifference(x, y, z, DifferenceKind.WRONG_STATE, expected, actual));
+        }
+        return List.copyOf(differences);
+    }
+
+    /**
+     * Compare this blueprint with a captured structure of identical dimensions.
+     * Air in the blueprint is transparent: it never requests demolition of existing blocks.
+     * The method is pure and does not mutate either schematic.
+     */
+    public List<Difference> comparePlaced(Schematic placed) {
+        if (placed == null) throw new IllegalArgumentException("Placed schematic is required");
+        if (sx != placed.sx || sy != placed.sy || sz != placed.sz)
+            throw new IllegalArgumentException("Schematic dimensions differ");
+        List<Difference> differences = new ArrayList<>();
+        for (int y = 0; y < sy; y++) for (int z = 0; z < sz; z++) for (int x = 0; x < sx; x++) {
+            String expected = stateAt(x, y, z);
+            if (isAir(expected)) continue;
+            String actual = placed.stateAt(x, y, z);
+            if (!expected.equals(actual)) differences.add(new Difference(x, y, z, expected, actual));
+        }
+        return List.copyOf(differences);
+    }
 
     /** Число блоков, которые нужно положить (без воздуха). */
     public int solidCount() {

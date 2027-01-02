@@ -28,6 +28,16 @@ public final class HistoricalChronicleTest {
         check(book.size() == 2, "only published world facts enter the chronicle; rejected proposals stay out");
         check(source.size() == 3, "the book is a read-only projection and never changes the source event journal");
         check(!book.record(war, 12, 300), "duplicate event delivery is idempotent");
+
+        EventLog stableIds = new EventLog();
+        HistoricalChronicle stableChronicle = new HistoricalChronicle();
+        stableChronicle.setStartingYear(300);
+        stableIds.addListener(event -> stableChronicle.record(event, event.time / 1440L, 300));
+        stableIds.postOnce("war:realm_north:realm_south:cb-17", EventLog.Category.WAR,
+                "Стабильное событие войны", List.of("realm_north", "realm_south"), 20L * 1440L);
+        check(stableChronicle.entries().size() == 1
+                        && stableChronicle.entries().get(0).id.equals("war:realm_north:realm_south:cb-17"),
+                "летопись сохраняет доменный stable event ID вместо локального номера журнала");
         List<String> pages = book.book(10);
         String rendered = String.join("\n", pages);
         check(pages.get(0).equals("ЛЕТОПИСЬ ЖИВОГО МИРА"), "book has a distinct literary title page");

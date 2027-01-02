@@ -29,9 +29,23 @@ public final class Origins {
         public final List<String> history = new ArrayList<>();
         public int retrainDay;
         public final Map<String, Integer> prof = new LinkedHashMap<>();
+        /** Genetic overlays are deliberately small and persisted independently of datapack race IDs. */
+        public final Map<String, Double> inheritedMods = new LinkedHashMap<>();
+        public final List<String> lineage = new ArrayList<>();
+        public final List<String> geneticTraits = new ArrayList<>();
+        public final List<String> geneticAbilities = new ArrayList<>();
+        /** Expressed optional-organ potential, keyed by stable organ IDs; values are 0..1. */
+        public final Map<String, Double> organPotential = new LinkedHashMap<>();
+        public String customRaceName = "";
+        /** Explicit, validated phenotype choices for player-authored lineages. */
+        public String bodyPlan = "", covering = "", locomotion = "", primarySense = "", habitat = "";
     }
 
     public static final int MAX_PROFESSIONS = 2, RETRAIN_DAYS = 30;
+    /** A mixed-heritage birth is a 0.2% event, not the default result of a cross-race union. */
+    public static final int MIXED_HERITAGE_ONE_IN = 500;
+    /** Magical grafting is even rarer and must be explicitly invoked by a future spell system. */
+    public static final int ARCANE_HERITAGE_ONE_IN = 1000;
 
     public final OriginDefs defs;
     private volatile OriginDefs.Snapshot activeDefs;
@@ -62,6 +76,14 @@ public final class Origins {
         out.history.addAll(source.history);
         out.retrainDay = source.retrainDay;
         out.prof.putAll(source.prof);
+        out.inheritedMods.putAll(source.inheritedMods);
+        out.lineage.addAll(source.lineage);
+        out.geneticTraits.addAll(source.geneticTraits);
+        out.geneticAbilities.addAll(source.geneticAbilities);
+        out.organPotential.putAll(source.organPotential);
+        out.customRaceName = source.customRaceName;
+        out.bodyPlan = source.bodyPlan; out.covering = source.covering; out.locomotion = source.locomotion;
+        out.primarySense = source.primarySense; out.habitat = source.habitat;
         return out;
     }
 
@@ -69,11 +91,23 @@ public final class Origins {
     public synchronized void publish() {
         StatApi.register("origins", this::mods);
         DemoApi.registerRaces("origins", this::races);
+        DemoApi.registerRaceBatch("origins", this::races);
         StatApi.registerTags("origins", o -> {
             Build b = peek(o);
             Map<String, String> t = new LinkedHashMap<>();
             if (b == null) return t;
             if (!b.race.isEmpty()) t.put("race", b.race);
+            if (!b.bodyPlan.isEmpty()) t.put("origin.body_plan", b.bodyPlan);
+            if (!b.covering.isEmpty()) t.put("origin.covering", b.covering);
+            if (!b.locomotion.isEmpty()) t.put("origin.locomotion", b.locomotion);
+            if (!b.primarySense.isEmpty()) t.put("origin.primary_sense", b.primarySense);
+            if (!b.habitat.isEmpty()) t.put("origin.habitat", b.habitat);
+            if (!b.geneticTraits.isEmpty()) t.put("origin.genetic_traits", String.join("|", b.geneticTraits));
+            if (!b.geneticAbilities.isEmpty()) t.put("origin.genetic_abilities", String.join("|", b.geneticAbilities));
+            if (!b.organPotential.isEmpty()) {
+                t.put("origin.organ_potential", encodeOrganPotential(b.organPotential));
+                t.put("origin.organs", String.join("|", expressedOrgans(b)));
+            }
             if (!b.cls.isEmpty()) { t.put("class", b.cls); t.put("class_tier", String.valueOf(activeDefs.classes().get(b.cls) == null ? 0 : activeDefs.classes().get(b.cls).tier())); }
             if (!b.prof.isEmpty()) t.put("profession", b.prof.keySet().iterator().next());
             return t;
@@ -87,22 +121,52 @@ public final class Origins {
      * государством. Каждая подраса засчитывается и своей расе, и всем предкам, поэтому доля «human» включает имперцев и знатных.
      */
     public synchronized Map<String, Double> races(String realm) {
-        Map<String, Double> declared = DemoApi.shares(DemoApi.parse(hooks.realmProp(realm, "races")));
-        if (!declared.isEmpty()) {
-            Map<String, Double> out = new LinkedHashMap<>(declared);
-            for (var e : declared.entrySet()) for (OriginDefs.Race r : activeDefs.raceChain(e.getKey())) if (!r.id().equals(e.getKey())) out.merge(r.id(), e.getValue(), Double::sum);
-            return out;
+        return races(List.of(realm)).getOrDefault(realm, Map.of());
+    }
+
+    /**
+     * One-pass realm census for trade, government and other demographic consumers.
+     * Explicit realm race declarations override the Character census exactly as before.
+     */
+    public synchronized Map<String, Map<String, Double>> races(Collection<String> realms) {
+        LinkedHashSet<String> requested = new LinkedHashSet<>();
+        if (realms != null) for (String realm : realms) if (realm != null && !realm.isBlank()) requested.add(realm);
+        Map<String, Map<String, Double>> counts = new LinkedHashMap<>();
+        Map<String, Integer> population = new HashMap<>();
+        for (String realm : requested) {
+            Map<String, Double> declared = DemoApi.shares(DemoApi.parse(hooks.realmProp(realm, "races")));
+            if (!declared.isEmpty()) {
+                Map<String, Double> expanded = new LinkedHashMap<>(declared);
+                for (var entry : declared.entrySet())
+                    for (OriginDefs.Race race : activeDefs.raceChain(entry.getKey()))
+                        if (!race.id().equals(entry.getKey())) expanded.merge(race.id(), entry.getValue(), Double::sum);
+                counts.put(realm, expanded);
+            }
         }
-        Map<String, Double> out = new LinkedHashMap<>();
-        int n = 0;
-        for (var e : builds.entrySet()) {
-            if (e.getValue().race.isEmpty() || !realm.equals(hooks.realmOf(e.getKey()))) continue;
-            n++;
-            for (OriginDefs.Race r : activeDefs.raceChain(e.getValue().race)) out.merge(r.id(), 1.0, Double::sum);
+        // Only realms without an explicit demographic declaration need a population scan.
+        Set<String> censusRealms = new HashSet<>(requested);
+        censusRealms.removeAll(counts.keySet());
+        if (!censusRealms.isEmpty()) {
+            for (var entry : builds.entrySet()) {
+                Build build = entry.getValue();
+                if (build.race.isEmpty()) continue;
+                String realm = hooks.realmOf(entry.getKey());
+                if (realm == null || !censusRealms.contains(realm)) continue;
+                population.merge(realm, 1, Integer::sum);
+                Map<String, Double> realmCounts = counts.computeIfAbsent(realm, ignored -> new LinkedHashMap<>());
+                for (OriginDefs.Race race : activeDefs.raceChain(build.race))
+                    realmCounts.merge(race.id(), 1.0, Double::sum);
+            }
         }
-        if (n == 0) return Map.of();
-        for (var e : out.entrySet()) e.setValue(e.getValue() / n);
-        return out;
+        Map<String, Map<String, Double>> result = new LinkedHashMap<>();
+        for (String realm : requested) {
+            Map<String, Double> values = counts.get(realm);
+            if (values == null || values.isEmpty()) continue;
+            int n = population.getOrDefault(realm, 0);
+            if (n > 0) values.replaceAll((id, value) -> value / n);
+            result.put(realm, Collections.unmodifiableMap(new LinkedHashMap<>(values)));
+        }
+        return Collections.unmodifiableMap(result);
     }
 
     /** Раса нового жителя государства: по долям состава (подрасы выбираются по весам внутри родителя). Нет состава - обычные веса рас. */
@@ -134,6 +198,357 @@ public final class Origins {
                 dev.worldforge.mod.api.DomainMutationRevisions.Domain.ORIGINS)) {
             Build target = builds.computeIfAbsent(owner, ignored -> new Build());
             target.race = id;
+            mutation.commit();
+        }
+        return true;
+    }
+
+    /**
+     * Creates a player-authored race identity as a personal lineage over an existing species.
+     * The canonical species ID is retained for compatibility; the custom name and bounded
+     * biological adjustments are stored on this owner's Build and never pollute the global registry.
+     */
+    public synchronized boolean createCustomRace(String owner, String baseRace, String name,
+                                                  Map<String, Double> adjustments,
+                                                  List<String> traits, List<String> abilities) {
+        if (owner == null || owner.isBlank()) throw new IllegalArgumentException("Пустой владелец");
+        OriginDefs.Race base = activeDefs.races().get(baseRace);
+        if (base == null) { lastError = "Неизвестный базовый вид."; return false; }
+        String cleanName = name == null ? "" : name.trim();
+        if (cleanName.length() < 3 || cleanName.length() > 40 || cleanName.chars().anyMatch(Character::isISOControl)) {
+            lastError = "Имя собственного вида должно содержать от 3 до 40 символов."; return false;
+        }
+        Build current = builds.get(owner);
+        if (current != null && !current.customRaceName.isEmpty()) {
+            lastError = "Собственное происхождение уже создано; повторное создание запрещено."; return false;
+        }
+        if (current != null && !current.race.isEmpty() && !current.race.equals(baseRace)) {
+            lastError = "Базовый вид должен совпадать с уже выбранной расой."; return false;
+        }
+        Map<String, Double> safeMods = new LinkedHashMap<>();
+        if (adjustments != null) {
+            if (adjustments.size() > 3) { lastError = "Можно выбрать не более трёх биологических поправок."; return false; }
+            for (var entry : adjustments.entrySet()) {
+                if (entry.getKey() == null || !entry.getKey().matches("[a-z0-9_]{2,48}")
+                        || entry.getValue() == null || !Double.isFinite(entry.getValue())
+                        || Math.abs(entry.getValue()) > 5.0) {
+                    lastError = "Каждая собственная поправка должна быть в диапазоне от -5 до +5."; return false;
+                }
+                safeMods.put(entry.getKey(), entry.getValue());
+            }
+        }
+        List<String> safeTraits = cleanCustomList(traits, 3, 48);
+        List<String> safeAbilities = cleanCustomList(abilities, 2, 96);
+        if (safeTraits == null || safeAbilities == null) {
+            lastError = "Допускается до трёх признаков и двух способностей; текст не должен быть пустым или длиннее лимита.";
+            return false;
+        }
+        try (var mutation = dev.worldforge.mod.api.WorldForgeApi.revisions().begin(
+                dev.worldforge.mod.api.DomainMutationRevisions.Domain.ORIGINS)) {
+            Build created = current == null ? new Build() : copy(current);
+            created.race = baseRace;
+            created.customRaceName = cleanName;
+            created.inheritedMods.putAll(safeMods);
+            created.geneticTraits.addAll(safeTraits);
+            created.geneticAbilities.addAll(safeAbilities);
+            created.lineage.add(owner);
+            builds.put(owner, created);
+            mutation.commit();
+        }
+        return true;
+    }
+
+    private static final Map<String, Set<String>> BIOLOGY_OPTIONS = Map.of(
+            "body", Set.of("humanoid", "quadruped", "serpentine", "avian", "aquatic", "insectoid"),
+            "cover", Set.of("skin", "fur", "scales", "feathers", "chitin", "stone", "smooth"),
+            "move", Set.of("bipedal", "quadrupedal", "flight", "swimming", "burrowing", "slithering"),
+            "sense", Set.of("sight", "darkvision", "echolocation", "scent", "vibration", "thermal"),
+            "habitat", Set.of("temperate", "cold", "arid", "aquatic", "subterranean", "aerial"));
+
+    private static boolean validBiology(String body, String cover, String move, String sense, String habitat) {
+        return BIOLOGY_OPTIONS.get("body").contains(body) && BIOLOGY_OPTIONS.get("cover").contains(cover)
+                && BIOLOGY_OPTIONS.get("move").contains(move) && BIOLOGY_OPTIONS.get("sense").contains(sense)
+                && BIOLOGY_OPTIONS.get("habitat").contains(habitat)
+                && (!body.equals("avian") || move.equals("flight"))
+                && (!body.equals("aquatic") || move.equals("swimming"))
+                && (!body.equals("serpentine") || move.equals("slithering"))
+                && (!body.equals("insectoid") || !cover.equals("skin"));
+    }
+
+    /** Assigns a coherent, finite phenotype to an already-created personal lineage. */
+    public synchronized boolean setCustomBiology(String owner, String body, String cover,
+                                                  String move, String sense, String habitat) {
+        Build current = builds.get(owner);
+        if (current == null || current.customRaceName.isEmpty()) {
+            lastError = "Сначала создайте собственный вид."; return false;
+        }
+        String[] values = {body, cover, move, sense, habitat};
+        String[] keys = {"body", "cover", "move", "sense", "habitat"};
+        for (int i = 0; i < values.length; i++) {
+            if (values[i] == null || !BIOLOGY_OPTIONS.get(keys[i]).contains(values[i])) {
+                lastError = "Недопустимое значение биологического параметра: " + keys[i]; return false;
+            }
+        }
+        if (!validBiology(body, cover, move, sense, habitat)) {
+            lastError = "Несовместимое сочетание строения тела, покрова и передвижения."; return false;
+        }
+        try (var mutation = dev.worldforge.mod.api.WorldForgeApi.revisions().begin(
+                dev.worldforge.mod.api.DomainMutationRevisions.Domain.ORIGINS)) {
+            current.bodyPlan = body; current.covering = cover; current.locomotion = move;
+            current.primarySense = sense; current.habitat = habitat;
+            mutation.commit();
+        }
+        return true;
+    }
+
+    private static List<String> cleanCustomList(List<String> values, int max, int length) {
+        if (values == null) return List.of();
+        if (values.size() > max) return null;
+        List<String> out = new ArrayList<>();
+        for (String value : values) {
+            if (value == null || value.isBlank() || value.trim().length() > length
+                    || value.chars().anyMatch(Character::isISOControl)) return null;
+            out.add(value.trim());
+        }
+        return List.copyOf(out);
+    }
+
+    /**
+     * Called by the existing relationship/birth flow after a child has actually been born.
+     * Returns false for an ordinary child; the caller should then use its normal race assignment.
+     * Only 1 in 500 births receives a stable, mixed genetic overlay.
+     */
+    public synchronized boolean inheritChild(String childOwner, String firstParent, String secondParent, long seed) {
+        if (childOwner == null || childOwner.isBlank() || firstParent == null || secondParent == null
+                || firstParent.isBlank() || secondParent.isBlank() || firstParent.equals(secondParent))
+            throw new IllegalArgumentException("Для наследования нужны два разных родителя и владелец ребёнка");
+        Build existingChild = builds.get(childOwner);
+        Build a = builds.get(firstParent), b = builds.get(secondParent);
+        if (a == null || b == null || a.race.isEmpty() || b.race.isEmpty()
+                || !activeDefs.races().containsKey(a.race) || !activeDefs.races().containsKey(b.race)) {
+            lastError = "У обоих родителей должны быть определённые расы."; return false;
+        }
+        Random rng = new Random(seed);
+        if (rng.nextInt(MIXED_HERITAGE_ONE_IN) != 0) return false;
+        Build child = existingChild == null ? new Build() : copy(existingChild);
+        if (child.race.isEmpty()) child.race = rng.nextBoolean() ? a.race : b.race;
+        child.lineage.add(firstParent); child.lineage.add(secondParent);
+        inheritFromParent(child, a, firstParent, rng);
+        inheritFromParent(child, b, secondParent, rng);
+        child.customRaceName = "Смешанное наследие: " + activeDefs.races().get(child.race).name();
+        try (var mutation = dev.worldforge.mod.api.WorldForgeApi.revisions().begin(
+                dev.worldforge.mod.api.DomainMutationRevisions.Domain.ORIGINS)) {
+            builds.put(childOwner, child);
+            mutation.commit();
+        }
+        return true;
+    }
+
+    /**
+     * Applies the ordinary biological inheritance pass for every registered birth.
+     * The rare mixed-race overlay above remains independent; this method transfers a
+     * coherent structural phenotype and small inherited trait/ability fragments into
+     * the canonical Origins.Build so StatApi and published tags see the result.
+     */
+    public synchronized boolean inheritBiologyFromParents(String childOwner, String firstParent,
+                                                            String secondParent, long seed) {
+        if (childOwner == null || childOwner.isBlank() || firstParent == null || firstParent.isBlank()
+                || secondParent == null || secondParent.isBlank() || firstParent.equals(secondParent))
+            throw new IllegalArgumentException("Для биологического наследования нужны два разных родителя");
+        Build first = builds.get(firstParent), second = builds.get(secondParent);
+        if (first == null && second == null) return false;
+        if (builds.containsKey(childOwner)) {
+            Build existing = builds.get(childOwner);
+            // A rare mixed-heritage Build may already have been created by inheritChild.
+            // Do not replace its race/progression; only fill missing biological fields.
+            if (!existing.bodyPlan.isEmpty()) return false;
+        }
+        Random rng = new Random(seed ^ 0x6A09E667F3BCC909L);
+        Build child = builds.containsKey(childOwner) ? copy(builds.get(childOwner)) : new Build();
+        Build raceSource = first != null && second != null
+                ? (rng.nextBoolean() ? first : second) : (first != null ? first : second);
+        if (child.race.isEmpty()) child.race = raceSource.race;
+
+        // Structural biology is inherited as one validated package. Never average or
+        // combine body plans: incompatible parents contribute one complete viable profile.
+        Build source = chooseCompatiblePhenotype(first, second, child.race, rng);
+        if (child.bodyPlan.isEmpty() && source != null) {
+            child.bodyPlan = source.bodyPlan;
+            child.covering = source.covering;
+            child.locomotion = source.locomotion;
+            child.primarySense = source.primarySense;
+            child.habitat = source.habitat;
+            child.lineage.add("phenotype:" + (source == first ? firstParent : secondParent));
+        }
+        if (!child.lineage.contains(firstParent)) child.lineage.add(firstParent);
+        if (!child.lineage.contains(secondParent)) child.lineage.add(secondParent);
+        inheritOptionalOrgans(child, first, second, rng);
+        inheritSmallFragments(child, first, rng);
+        inheritSmallFragments(child, second, rng);
+        try (var mutation = dev.worldforge.mod.api.WorldForgeApi.revisions().begin(
+                dev.worldforge.mod.api.DomainMutationRevisions.Domain.ORIGINS)) {
+            builds.put(childOwner, child);
+            mutation.commit();
+        }
+        return true;
+    }
+
+    private static final Map<String, Set<String>> ORGAN_BODY_COMPATIBILITY = Map.of(
+            "wings", Set.of("avian", "humanoid", "insectoid"),
+            "tail", Set.of("humanoid", "mammalian", "avian", "aquatic", "serpentine", "insectoid"),
+            "horns", Set.of("humanoid", "mammalian", "avian", "serpentine"),
+            "extra_arms", Set.of("humanoid", "insectoid"),
+            "fins", Set.of("aquatic"),
+            "antennae", Set.of("insectoid"),
+            "tusks", Set.of("humanoid", "mammalian", "serpentine")
+    );
+
+    /** Validates and stores an optional organ's expressed developmental potential. */
+    public synchronized boolean setOrganPotential(String owner, String organ, double value) {
+        Build current = builds.get(owner);
+        Set<String> compatible = ORGAN_BODY_COMPATIBILITY.get(organ);
+        if (current == null || compatible == null || !Double.isFinite(value) || value < 0.0D || value > 1.0D
+                || !compatible.contains(current.bodyPlan)) {
+            lastError = "Орган несовместим с биологическим планом или имеет недопустимое значение.";
+            return false;
+        }
+        try (var mutation = dev.worldforge.mod.api.WorldForgeApi.revisions().begin(
+                dev.worldforge.mod.api.DomainMutationRevisions.Domain.ORIGINS)) {
+            if (value < 0.0001D) current.organPotential.remove(organ);
+            else current.organPotential.put(organ, value);
+            mutation.commit();
+        }
+        return true;
+    }
+
+    private static void inheritOptionalOrgans(Build child, Build first, Build second, Random rng) {
+        Set<String> organs = new TreeSet<>();
+        if (first != null) organs.addAll(first.organPotential.keySet());
+        if (second != null) organs.addAll(second.organPotential.keySet());
+        for (String organ : organs) {
+            Set<String> compatible = ORGAN_BODY_COMPATIBILITY.get(organ);
+            if (compatible == null || !compatible.contains(child.bodyPlan)) continue;
+            double a = first == null ? 0.0D : first.organPotential.getOrDefault(organ, 0.0D);
+            double b = second == null ? 0.0D : second.organPotential.getOrDefault(organ, 0.0D);
+            // Each parent independently contributes one expressed allele. A small
+            // developmental threshold prevents trace values from creating an organ.
+            double inheritedA = rng.nextBoolean() ? a : 0.0D;
+            double inheritedB = rng.nextBoolean() ? b : 0.0D;
+            double expressed = Math.max(inheritedA, inheritedB);
+            if (expressed >= 0.25D) child.organPotential.put(organ, Math.min(1.0D, expressed));
+        }
+    }
+
+    private static List<String> expressedOrgans(Build build) {
+        List<String> result = new ArrayList<>();
+        for (var entry : build.organPotential.entrySet())
+            if (entry.getValue() >= 0.25D) result.add(entry.getKey());
+        Collections.sort(result);
+        return result;
+    }
+
+    private static String encodeOrganPotential(Map<String, Double> organs) {
+        List<String> keys = new ArrayList<>(organs.keySet());
+        Collections.sort(keys);
+        List<String> values = new ArrayList<>();
+        for (String key : keys) values.add(key + ":" + Double.toString(organs.get(key)));
+        return String.join("|", values);
+    }
+
+    private static Build chooseCompatiblePhenotype(Build first, Build second, String inheritedRace, Random rng) {
+        boolean firstValid = hasValidPhenotype(first);
+        boolean secondValid = hasValidPhenotype(second);
+        if (!firstValid && !secondValid) return null;
+        if (firstValid && !secondValid) return first;
+        if (secondValid && !firstValid) return second;
+        // Prefer a phenotype whose canonical race matches the selected child's race.
+        boolean firstMatches = Objects.equals(first.race, inheritedRace);
+        boolean secondMatches = Objects.equals(second.race, inheritedRace);
+        if (firstMatches != secondMatches) return firstMatches ? first : second;
+        // Different body plans are not blended. A complete parental package is selected.
+        if (!Objects.equals(first.bodyPlan, second.bodyPlan)) return rng.nextBoolean() ? first : second;
+        return rng.nextBoolean() ? first : second;
+    }
+
+    private static boolean hasValidPhenotype(Build build) {
+        return build != null && validBiology(build.bodyPlan, build.covering, build.locomotion,
+                build.primarySense, build.habitat);
+    }
+
+    private static void inheritSmallFragments(Build child, Build parent, Random rng) {
+        if (parent == null) return;
+        if (!parent.geneticTraits.isEmpty() && rng.nextBoolean()) {
+            String trait = parent.geneticTraits.get(rng.nextInt(parent.geneticTraits.size()));
+            if (!child.geneticTraits.contains(trait)) child.geneticTraits.add(trait);
+        }
+        if (!parent.geneticAbilities.isEmpty() && rng.nextBoolean()) {
+            String ability = parent.geneticAbilities.get(rng.nextInt(parent.geneticAbilities.size()));
+            if (!child.geneticAbilities.contains(ability)) child.geneticAbilities.add(ability);
+        }
+        if (!parent.inheritedMods.isEmpty() && rng.nextBoolean()) {
+            List<Map.Entry<String, Double>> mods = new ArrayList<>(parent.inheritedMods.entrySet());
+            Map.Entry<String, Double> inherited = mods.get(rng.nextInt(mods.size()));
+            child.inheritedMods.merge(inherited.getKey(), inherited.getValue() * 0.5D, Double::sum);
+        }
+    }
+
+    private void inheritFromParent(Build child, Build parent, String parentOwner, Random rng) {
+        List<OriginDefs.Race> chain = activeDefs.raceChain(parent.race);
+        if (chain.isEmpty()) return;
+        List<Map.Entry<String, Double>> stats = new ArrayList<>();
+        LinkedHashMap<String, String> abilities = new LinkedHashMap<>();
+        for (OriginDefs.Race race : chain) {
+            for (var stat : race.mods().entrySet()) stats.add(stat);
+            abilities.putAll(race.innate());
+        }
+        // Previously inherited traits can pass to another generation, but only as a single
+        // small fragment. The 1-in-500 birth gate remains the outer gate for this whole block.
+        stats.addAll(parent.inheritedMods.entrySet());
+        if (!parent.geneticTraits.isEmpty() && rng.nextBoolean())
+            child.geneticTraits.add(parent.geneticTraits.get(rng.nextInt(parent.geneticTraits.size())));
+        if (!parent.geneticAbilities.isEmpty() && rng.nextBoolean())
+            child.geneticAbilities.add(parent.geneticAbilities.get(rng.nextInt(parent.geneticAbilities.size())));
+        // Structural phenotype was already inherited by the ordinary birth pass.
+        // Rare mixed heritage must not overwrite that validated biological package.
+        if (!stats.isEmpty()) {
+            Map.Entry<String, Double> stat = stats.get(rng.nextInt(stats.size()));
+            double inherited = stat.getValue() * (0.20 + rng.nextDouble() * 0.20);
+            if (Math.abs(inherited) > 0.0001) child.inheritedMods.merge(stat.getKey(), inherited, Double::sum);
+            child.geneticTraits.add("Наследие " + activeDefs.races().get(parent.race).name() + ": " + stat.getKey());
+        }
+        if (!abilities.isEmpty()) {
+            List<String> keys = new ArrayList<>(abilities.keySet());
+            String key = keys.get(rng.nextInt(keys.size()));
+            child.geneticAbilities.add(abilities.get(key) + " (родитель " + parentOwner + ")");
+        }
+    }
+
+    /**
+     * Future spell systems may call this after a successful ritual. The donor race contributes
+     * one weak stat and one inherited ability; the ritual succeeds only once in 1,000 attempts.
+     */
+    public synchronized boolean weaveHeritage(String owner, String donorRace, long seed) {
+        Build target = builds.get(owner);
+        OriginDefs.Race donor = activeDefs.races().get(donorRace);
+        if (target == null || target.race.isEmpty() || donor == null || target.geneticTraits.contains("arcane:" + donorRace)) {
+            lastError = "Нужен существующий носитель и известная раса-донор."; return false;
+        }
+        Random rng = new Random(seed);
+        if (rng.nextInt(ARCANE_HERITAGE_ONE_IN) != 0) return false;
+        try (var mutation = dev.worldforge.mod.api.WorldForgeApi.revisions().begin(
+                dev.worldforge.mod.api.DomainMutationRevisions.Domain.ORIGINS)) {
+            if (!donor.mods().isEmpty()) {
+                List<Map.Entry<String, Double>> stats = new ArrayList<>(donor.mods().entrySet());
+                var stat = stats.get(rng.nextInt(stats.size()));
+                target.inheritedMods.merge(stat.getKey(), stat.getValue() * 0.15, Double::sum);
+            }
+            if (!donor.innate().isEmpty()) {
+                List<String> keys = new ArrayList<>(donor.innate().keySet());
+                String key = keys.get(rng.nextInt(keys.size()));
+                target.geneticAbilities.add(donor.innate().get(key) + " (магическое наследие " + donor.name() + ")");
+            }
+            target.geneticTraits.add("arcane:" + donorRace);
+            if (target.customRaceName.isEmpty()) target.customRaceName = "Преображённое наследие: " + activeDefs.races().get(target.race).name();
             mutation.commit();
         }
         return true;
@@ -321,6 +736,26 @@ public final class Origins {
             int rk = rank(owner, e.getKey());
             for (int i = 0; i <= rk; i++) p.ranks().get(i).mods().forEach((k, v) -> out.merge(k, v, Double::sum));
         }
+        b.inheritedMods.forEach((k, v) -> out.merge(k, v, Double::sum));
+        // Feed phenotype effects through the existing StatApi provider, not a second controller.
+        switch (b.locomotion) {
+            case "flight" -> out.merge("flight_control", 0.10, Double::sum);
+            case "swimming" -> out.merge("swim_speed", 0.15, Double::sum);
+            case "burrowing" -> out.merge("digging_speed", 0.10, Double::sum);
+            case "quadrupedal" -> out.merge("movement_speed", 0.05, Double::sum);
+            case "slithering" -> out.merge("movement_speed", 0.03, Double::sum);
+            default -> { }
+        }
+        switch (b.primarySense) {
+            case "darkvision" -> out.merge("dark_vision", 1.0, Double::sum);
+            case "echolocation" -> out.merge("perception_range", 0.10, Double::sum);
+            case "scent" -> out.merge("tracking", 0.10, Double::sum);
+            case "vibration" -> out.merge("ground_sense", 1.0, Double::sum);
+            case "thermal" -> out.merge("thermal_sense", 1.0, Double::sum);
+            default -> { }
+        }
+        if (b.covering.equals("scales") || b.covering.equals("chitin") || b.covering.equals("stone"))
+            out.merge("natural_armor", b.covering.equals("stone") ? 2.0 : 1.0, Double::sum);
         for (OriginDefs.Synergy y : activeSynergies(owner)) y.mods().forEach((k, v) -> out.merge(k, v, Double::sum));
         return out;
     }
@@ -400,6 +835,11 @@ public final class Origins {
         Build b = state(owner);
         Map<String, Object> root = new LinkedHashMap<>();
         root.put("race", b.race); root.put("class", b.cls); root.put("history", new ArrayList<Object>(b.history));
+        root.put("raceDisplayName", b.customRaceName);
+        root.put("lineage", new ArrayList<Object>(b.lineage));
+        root.put("geneticTraits", new ArrayList<Object>(b.geneticTraits));
+        root.put("geneticAbilities", new ArrayList<Object>(b.geneticAbilities));
+        root.put("biology", biologyJson(b));
         List<Object> opts = new ArrayList<>();
         for (var e : options(owner).entrySet()) opts.add(new LinkedHashMap<String, Object>(Map.of("id", e.getKey().id(), "name", e.getKey().name(), "desc", e.getKey().desc(), "tier", e.getKey().tier(), "why", e.getValue() == null ? "" : e.getValue())));
         root.put("options", opts);
@@ -457,6 +897,13 @@ public final class Origins {
         return Json.write(root);
     }
 
+    private static Map<String, Object> biologyJson(Build b) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("body", b.bodyPlan); out.put("cover", b.covering); out.put("move", b.locomotion);
+        out.put("sense", b.primarySense); out.put("habitat", b.habitat);
+        return out;
+    }
+
     public synchronized String toJson() { return toJson(builds); }
 
     private static String toJson(Map<String, Build> source) {
@@ -465,9 +912,35 @@ public final class Origins {
             Build b = e.getValue();
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("race", b.race); m.put("class", b.cls); m.put("history", new ArrayList<Object>(b.history)); m.put("retrain", b.retrainDay); m.put("prof", new LinkedHashMap<String, Object>(b.prof));
+            m.put("inheritedMods", new LinkedHashMap<String, Object>(b.inheritedMods));
+            m.put("lineage", new ArrayList<Object>(b.lineage));
+            m.put("geneticTraits", new ArrayList<Object>(b.geneticTraits));
+            m.put("geneticAbilities", new ArrayList<Object>(b.geneticAbilities));
+            m.put("organPotential", new LinkedHashMap<String, Double>(b.organPotential));
+            m.put("raceDisplayName", b.customRaceName);
+            m.put("biology", biologyJson(b));
             root.put(e.getKey(), m);
         }
         return Json.write(root);
+    }
+
+    private static void readStringList(Object raw, List<String> target, String owner, String label) {
+        if (raw == null) return;
+        if (!(raw instanceof List<?> values) || values.size() > 16)
+            throw new IllegalArgumentException("Повреждена " + label + ": " + owner);
+        Set<String> unique = new HashSet<>();
+        for (Object value : values) {
+            if (!(value instanceof String item) || item.isBlank() || item.length() > 512 || !unique.add(item))
+                throw new IllegalArgumentException("Некорректная " + label + ": " + owner);
+            target.add(item);
+        }
+    }
+
+    private static String biologyValue(Map<?, ?> map, String key, String fallback) {
+        Object value = map.get(key);
+        if (value == null) return fallback;
+        if (!(value instanceof String text)) throw new IllegalArgumentException("Некорректное поле биологии: " + key);
+        return text;
     }
 
     public synchronized void fromJson(String json) {
@@ -487,6 +960,54 @@ public final class Origins {
                 throw new IllegalArgumentException("Некорректная раса или класс: " + owner);
             b.race = race == null ? "" : (String) race;
             b.cls = cls == null ? "" : (String) cls;
+            Object inherited = data.get("inheritedMods");
+            if (inherited != null && !(inherited instanceof Map<?, ?>))
+                throw new IllegalArgumentException("Повреждены наследуемые характеристики: " + owner);
+            if (inherited instanceof Map<?, ?> values) for (var item : values.entrySet()) {
+                if (!(item.getKey() instanceof String key) || key.isBlank() || !(item.getValue() instanceof Number value)
+                        || !Double.isFinite(value.doubleValue()) || Math.abs(value.doubleValue()) > 10000)
+                    throw new IllegalArgumentException("Некорректная наследуемая характеристика: " + owner);
+                b.inheritedMods.put(key, value.doubleValue());
+            }
+            readStringList(data.get("lineage"), b.lineage, owner, "родословная");
+            readStringList(data.get("geneticTraits"), b.geneticTraits, owner, "генетические признаки");
+            readStringList(data.get("geneticAbilities"), b.geneticAbilities, owner, "наследуемые способности");
+            Object organs = data.get("organPotential");
+            if (organs != null && !(organs instanceof Map<?, ?>))
+                throw new IllegalArgumentException("Повреждён генетический потенциал органов: " + owner);
+            if (organs instanceof Map<?, ?> organValues) {
+                if (organValues.size() > ORGAN_BODY_COMPATIBILITY.size())
+                    throw new IllegalArgumentException("Слишком много генетических органов: " + owner);
+                for (var item : organValues.entrySet()) {
+                    if (!(item.getKey() instanceof String organ) || !ORGAN_BODY_COMPATIBILITY.containsKey(organ)
+                            || !(item.getValue() instanceof Number value) || !Double.isFinite(value.doubleValue())
+                            || value.doubleValue() < 0.0D || value.doubleValue() > 1.0D)
+                        throw new IllegalArgumentException("Некорректный генетический орган: " + owner);
+                    b.organPotential.put(organ, value.doubleValue());
+                }
+            }
+            Object displayName = data.get("raceDisplayName");
+            if (displayName != null && !(displayName instanceof String))
+                throw new IllegalArgumentException("Некорректное имя наследия: " + owner);
+            b.customRaceName = displayName == null ? "" : (String) displayName;
+            Object biology = data.get("biology");
+            if (biology != null) {
+                if (!(biology instanceof Map<?, ?> phenotype))
+                    throw new IllegalArgumentException("Повреждён биологический профиль: " + owner);
+                b.bodyPlan = biologyValue(phenotype, "body", ""); b.covering = biologyValue(phenotype, "cover", "");
+                b.locomotion = biologyValue(phenotype, "move", ""); b.primarySense = biologyValue(phenotype, "sense", "");
+                b.habitat = biologyValue(phenotype, "habitat", "");
+                boolean any = !b.bodyPlan.isEmpty() || !b.covering.isEmpty() || !b.locomotion.isEmpty()
+                        || !b.primarySense.isEmpty() || !b.habitat.isEmpty();
+                if (any && (b.bodyPlan.isEmpty() || b.covering.isEmpty() || b.locomotion.isEmpty()
+                        || b.primarySense.isEmpty() || b.habitat.isEmpty()
+                        || !validBiology(b.bodyPlan, b.covering, b.locomotion, b.primarySense, b.habitat)))
+                    throw new IllegalArgumentException("Недопустимый биологический профиль: " + owner);
+            }
+            for (String organ : b.organPotential.keySet()) {
+                if (!b.bodyPlan.isEmpty() && !ORGAN_BODY_COMPATIBILITY.get(organ).contains(b.bodyPlan))
+                    throw new IllegalArgumentException("Орган несовместим с биологическим планом: " + owner + "/" + organ);
+            }
             // A datapack may temporarily remove an ID. Preserve it as dormant progression
             // instead of rejecting the entire world save; it can become active again on a later reload.
             Object retrain = data.get("retrain");

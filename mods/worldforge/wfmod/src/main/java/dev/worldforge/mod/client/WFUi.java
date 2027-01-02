@@ -2,6 +2,17 @@ package dev.worldforge.mod.client;
 
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import org.lwjgl.glfw.GLFW;
+
 
 /**
  * Единый набор оформления WorldForge и всех его аддонов: цвета и простые детали (рамка со скосом как у слотов инвентаря,
@@ -11,6 +22,331 @@ import net.minecraft.client.gui.GuiGraphics;
 public final class WFUi {
     private WFUi() {}
 
+    /**
+     * Shared adaptive viewport math for authored add-on screens.
+     * The whole screen surface is uniformly scaled and centered; rendering and
+     * pointer coordinates must use this same transform to keep hit targets aligned.
+     */
+    public static float fitScale(int screenWidth, int screenHeight,
+                                 int designWidth, int designHeight, int margin) {
+        if (designWidth <= 0 || designHeight <= 0) return 1.0F;
+        int safeMargin = Math.max(0, Math.min(Math.max(0, margin),
+                Math.max(0, (Math.min(screenWidth, screenHeight) - 1) / 2)));
+        double usableWidth = Math.max(1, screenWidth - safeMargin * 2.0);
+        double usableHeight = Math.max(1, screenHeight - safeMargin * 2.0);
+        return (float) Math.max(0.001, Math.min(1.0,
+                Math.min(usableWidth / designWidth, usableHeight / designHeight)));
+    }
+
+    public static double fitOffsetX(int screenWidth, int designWidth, float scale) {
+        return (screenWidth - designWidth * (double) scale) * 0.5D;
+    }
+
+    public static double fitOffsetY(int screenHeight, int designHeight, float scale) {
+        return (screenHeight - designHeight * (double) scale) * 0.5D;
+    }
+
+    public static double toLogicalX(double screenX, int screenWidth, int designWidth, float scale) {
+        return (screenX - fitOffsetX(screenWidth, designWidth, scale)) / scale;
+    }
+
+    public static double toLogicalY(double screenY, int screenHeight, int designHeight, float scale) {
+        return (screenY - fitOffsetY(screenHeight, designHeight, scale)) / scale;
+    }
+
+    /**
+     * Bridge to MAQAN Platform's canonical layout store. Reflection keeps
+     * WorldForge add-ons loadable without the optional platform module.
+     */
+    public static int[] interfaceElementBounds(String screenId, String elementId,
+                                               int width, int height, int[] fallback) {
+        if (fallback == null || fallback.length < 4) return new int[]{0, 0, 1, 1};
+        try {
+            Class<?> manager = Class.forName("dev.maqan.platform.client.ThemeManager");
+            Object value = manager.getMethod("interfaceElementBounds", String.class, String.class,
+                    int.class, int.class, int[].class)
+                    .invoke(null, screenId, elementId, width, height, fallback);
+            if (value instanceof int[] bounds && bounds.length >= 4) return bounds.clone();
+        } catch (ReflectiveOperationException | LinkageError ignored) {
+            // Standalone WorldForge mode: keep the responsive authored fallback.
+        }
+        return fallback.clone();
+    }
+
+    public static void setInterfaceElementBounds(String screenId, String elementId,
+                                                 int width, int height,
+                                                 int x, int y, int w, int h) {
+        try {
+            Class<?> manager = Class.forName("dev.maqan.platform.client.ThemeManager");
+            manager.getMethod("editorSetInterfaceElementBounds", String.class, String.class,
+                    int.class, int.class, int.class, int.class, int.class, int.class)
+                    .invoke(null, screenId, elementId, width, height, x, y, w, h);
+        } catch (ReflectiveOperationException | LinkageError ignored) {
+            // The shared editor is optional when an add-on runs by itself.
+        }
+    }
+
+
+    /** Resolve a per-element color override from the canonical MAQAN profile store. */
+    public static int styledColor(String screenId,String elementId,String property,int fallback) {
+        try {
+            Class<?> manager=Class.forName("dev.maqan.platform.client.ThemeManager");
+            Object value=manager.getMethod("interfaceElementColor",String.class,String.class,String.class,int.class)
+                    .invoke(null,screenId,elementId,property,fallback);
+            return value instanceof Integer color?color:fallback;
+        } catch(ReflectiveOperationException|LinkageError ignored) { return fallback; }
+    }
+
+    /** Resolve a per-element font id. The resource pack remains responsible for supplying the font JSON. */
+    public static String styledFont(String screenId,String elementId) {
+        try {
+            Class<?> manager=Class.forName("dev.maqan.platform.client.ThemeManager");
+            Object value=manager.getMethod("interfaceElementFont",String.class,String.class).invoke(null,screenId,elementId);
+            return value instanceof String id&&!id.isBlank()?id:"minecraft:default";
+        } catch(ReflectiveOperationException|LinkageError ignored) { return "minecraft:default"; }
+    }
+
+    public static int styledTextScale(String screenId,String elementId) {
+        try {
+            Class<?> manager=Class.forName("dev.maqan.platform.client.ThemeManager");
+            Object value=manager.getMethod("interfaceElementTextScale",String.class,String.class)
+                    .invoke(null,screenId,elementId);
+            return value instanceof Integer scale?Math.max(50,Math.min(200,scale)):100;
+        } catch(ReflectiveOperationException|LinkageError ignored) { return 100; }
+    }
+
+    /** Draw text using the same persisted font/color profile that the editor changes. */
+    public static void drawStyledText(GuiGraphics graphics,Font fallbackFont,String screenId,String elementId,
+                                      String text,int x,int y,int fallbackColor) {
+        if(graphics==null||fallbackFont==null||text==null)return;
+        int color=styledColor(screenId,elementId,"textColor",fallbackColor);
+        ResourceLocation fontId=ResourceLocation.tryParse(styledFont(screenId,elementId));
+        Component component=Component.literal(text).withStyle(style->style.withFont(
+                fontId==null?ResourceLocation.withDefaultNamespace("default"):fontId));
+        graphics.drawString(fallbackFont,component,x,y,color);
+    }
+
+    public static void drawStyledCenteredText(GuiGraphics graphics,Font fallbackFont,String screenId,String elementId,
+                                              String text,int centerX,int y,int fallbackColor) {
+        if(graphics==null||fallbackFont==null||text==null)return;
+        int color=styledColor(screenId,elementId,"textColor",fallbackColor);
+        ResourceLocation fontId=ResourceLocation.tryParse(styledFont(screenId,elementId));
+        Component component=Component.literal(text).withStyle(style->style.withFont(
+                fontId==null?ResourceLocation.tryBuild("minecraft","default"):fontId));
+        graphics.drawCenteredString(fallbackFont,component,centerX,y,color);
+    }
+
+    public static boolean setStyledFont(String screenId,String elementId,String fontId) {
+        try {
+            Class<?> manager=Class.forName("dev.maqan.platform.client.ThemeManager");
+            return Boolean.TRUE.equals(manager.getMethod("editorSetInterfaceElementFont",String.class,String.class,String.class)
+                    .invoke(null,screenId,elementId,fontId));
+        } catch(ReflectiveOperationException|LinkageError ignored) { return false; }
+    }
+
+    public static boolean adjustStyledColor(String screenId,String elementId,String property,int delta) {
+        try {
+            Class<?> manager=Class.forName("dev.maqan.platform.client.ThemeManager");
+            return Boolean.TRUE.equals(manager.getMethod("editorAdjustInterfaceElementColor",String.class,String.class,String.class,int.class)
+                    .invoke(null,screenId,elementId,property,delta));
+        } catch(ReflectiveOperationException|LinkageError ignored) { return false; }
+    }
+
+
+    // One editor session shared by every WorldForge screen. Element ids are stable
+    // within a screen and derived from semantic button labels, never object identity.
+    private static String editorScreen = "";
+    private static String activeScreen = "";
+    private static boolean editorOpen;
+    private static int elementSequence;
+    private static String selectedElement = "";
+    private static final Map<String,int[]> frameBounds = new HashMap<>();
+    private static final Map<String,int[]> previewBounds = new HashMap<>();
+    private static final Map<String,String> frameLabels = new HashMap<>();
+    private static final Set<String> usedIds = new HashSet<>();
+    private static int dragX, dragY;
+    private static int[] dragElementBounds;
+    private static boolean dragging;
+    private static int layoutWidth, layoutHeight;
+
+    public static void beginInterfaceFrame(String screenId,int width,int height) {
+        activeScreen=screenId==null?"":screenId;
+        elementSequence=0;
+        frameBounds.clear();frameLabels.clear();usedIds.clear();
+        layoutWidth=Math.max(1,width);layoutHeight=Math.max(1,height);
+    }
+
+    private static String nextElementId(String label,int x,int y,int w,int h) {
+        String slug=(label==null?"element":label.toLowerCase(Locale.ROOT))
+                .replaceAll("[^a-z0-9]+","_").replaceAll("^_+|_+$","");
+        if(slug.isBlank())slug="element";
+        if(slug.length()>22)slug=slug.substring(0,22);
+        String geometry=x+":"+y+":"+w+":"+h;
+        String id="button_"+slug+"_"+Integer.toUnsignedString(geometry.hashCode(),36);
+        while(!usedIds.add(id))id="button_"+slug+"_"+Integer.toUnsignedString((geometry+":"+(elementSequence++)).hashCode(),36);
+        return id;
+    }
+
+    private static String rectKey(int x,int y,int w,int h) { return x+":"+y+":"+w+":"+h; }
+
+    private static int[] resolveButtonBounds(String screenId,String elementId,int x,int y,int w,int h) {
+        int[] base=interfaceElementBounds(screenId,elementId,layoutWidth,layoutHeight,new int[]{x,y,w,h});
+        int[] preview=previewBounds.get(screenId+":"+elementId);
+        return preview==null?base:preview.clone();
+    }
+
+    /** Map existing screen hitboxes to the exact adjusted geometry used by rendering. */
+    public static int[] adjustHitBounds(String screenId,int x,int y,int w,int h) {
+        int[] mapped=frameBounds.get(screenId+":"+rectKey(x,y,w,h));
+        return mapped==null?new int[]{x,y,w,h}:mapped.clone();
+    }
+
+    public static boolean editorIsOpen(String screenId) { return editorOpen&&screenId.equals(editorScreen); }
+
+    public static boolean editorKeyPressed(String screenId,int key,int modifiers) {
+        if(key==GLFW.GLFW_KEY_F8) {
+            if(editorOpen&&editorScreen.equals(screenId)){editorOpen=false;dragging=false;}
+            else {editorOpen=true;editorScreen=screenId;selectedElement="";}
+            return true;
+        }
+        if(!editorIsOpen(screenId))return false;
+        if(key==GLFW.GLFW_KEY_ESCAPE){editorOpen=false;dragging=false;return true;}
+        if(key==GLFW.GLFW_KEY_S){commitEditorLayout(screenId,layoutWidth,layoutHeight);return true;}
+        if(key==GLFW.GLFW_KEY_C){cycleSelectedColor(screenId,"textColor",1);return true;}
+        if(key==GLFW.GLFW_KEY_B){cycleSelectedColor(screenId,"background",1);return true;}
+        if(key==GLFW.GLFW_KEY_F){cycleSelectedFont(screenId, (modifiers&GLFW.GLFW_MOD_SHIFT)!=0?-1:1);return true;}
+        int step=(modifiers&GLFW.GLFW_MOD_SHIFT)!=0?10:1;
+        int dx=key==GLFW.GLFW_KEY_LEFT?-step:key==GLFW.GLFW_KEY_RIGHT?step:0;
+        int dy=key==GLFW.GLFW_KEY_UP?-step:key==GLFW.GLFW_KEY_DOWN?step:0;
+        if(dx!=0||dy!=0){nudgeSelected(screenId,dx,dy);return true;}
+        if(key==GLFW.GLFW_KEY_EQUAL||key==GLFW.GLFW_KEY_KP_ADD){resizeSelected(screenId,step,step);return true;}
+        if(key==GLFW.GLFW_KEY_MINUS||key==GLFW.GLFW_KEY_KP_SUBTRACT){resizeSelected(screenId,-step,-step);return true;}
+        return true;
+    }
+
+    public static boolean editorMouseClicked(String screenId,double x,double y,int button) {
+        if(!editorIsOpen(screenId))return false;
+        if(button!=0)return true;
+        String found="";
+        for(Map.Entry<String,String> entry:frameLabels.entrySet()){
+            String key=entry.getKey();
+            if(!key.startsWith(screenId+":"))continue;
+            String id=key.substring(screenId.length()+1);
+            int[] b=frameBounds.get(key);
+            if(b!=null&&over((int)x,(int)y,b[0],b[1],b[2],b[3]))found=id;
+        }
+        if(!found.isEmpty()){
+            selectedElement=found;
+            int[] bounds=selectedBounds(screenId);
+            if(bounds!=null){dragging=true;dragX=(int)x;dragY=(int)y;dragElementBounds=bounds.clone();}
+        }
+        return true;
+    }
+
+    public static boolean editorMouseDragged(String screenId,double x,double y) {
+        if(!editorIsOpen(screenId))return false;
+        if(dragging&&dragElementBounds!=null){
+            int[] b=dragElementBounds.clone();
+            b[0]=clamp(dragElementBounds[0]+(int)Math.round(x-dragX),0,Math.max(0,layoutWidth-b[2]));
+            b[1]=clamp(dragElementBounds[1]+(int)Math.round(y-dragY),0,Math.max(0,layoutHeight-b[3]));
+            previewBounds.put(screenId+":"+selectedElement,b);
+        }
+        return true;
+    }
+
+    public static boolean editorMouseReleased(String screenId) {
+        if(!editorIsOpen(screenId))return false;
+        if(dragging){dragging=false;dragElementBounds=null;commitEditorLayout(screenId,layoutWidth,layoutHeight);}
+        return true;
+    }
+
+    private static int[] selectedBounds(String screenId) {
+        if(selectedElement.isEmpty())return null;
+        int[] b=previewBounds.get(screenId+":"+selectedElement);
+        if(b!=null)return b.clone();
+        b=frameBounds.get(screenId+":"+selectedElement);
+        return b==null?null:b.clone();
+    }
+
+    private static void nudgeSelected(String screenId,int dx,int dy) {
+        int[] b=selectedBounds(screenId);if(b==null)return;
+        b[0]=clamp(b[0]+dx,0,Math.max(0,layoutWidth-b[2]));
+        b[1]=clamp(b[1]+dy,0,Math.max(0,layoutHeight-b[3]));
+        previewBounds.put(screenId+":"+selectedElement,b);
+    }
+    private static void resizeSelected(String screenId,int dw,int dh) {
+        int[] b=selectedBounds(screenId);if(b==null)return;
+        b[2]=clamp(b[2]+dw,8,Math.max(8,layoutWidth-b[0]));
+        b[3]=clamp(b[3]+dh,8,Math.max(8,layoutHeight-b[1]));
+        previewBounds.put(screenId+":"+selectedElement,b);
+    }
+    private static int clamp(int value,int min,int max){return Math.max(min,Math.min(max,value));}
+
+    private static void cycleSelectedColor(String screenId,String property,int delta) {
+        if(selectedElement.isEmpty())return;
+        try {
+            Class<?> manager=Class.forName("dev.maqan.platform.client.ThemeManager");
+            manager.getMethod("editorAdjustInterfaceElementColor",String.class,String.class,String.class,int.class)
+                    .invoke(null,screenId,selectedElement,property,delta);
+        } catch(ReflectiveOperationException|LinkageError ignored) { }
+    }
+    private static void cycleSelectedFont(String screenId,int delta) {
+        if(selectedElement.isEmpty())return;
+        try {
+            Class<?> manager=Class.forName("dev.maqan.platform.client.ThemeManager");
+            String[] fonts=(String[])manager.getMethod("editorAvailableFonts").invoke(null);
+            if(fonts.length==0)return;
+            String current=styledFont(screenId,selectedElement);
+            int index=java.util.Arrays.asList(fonts).indexOf(current);
+            String next=fonts[Math.floorMod((index<0?0:index)+delta,fonts.length)];
+            manager.getMethod("editorSetInterfaceElementFont",String.class,String.class,String.class)
+                    .invoke(null,screenId,selectedElement,next);
+        } catch(ReflectiveOperationException|LinkageError ignored) { }
+    }
+
+    public static void renderEditor(GuiGraphics g,Font font,String screenId,int width,int height) {
+        if(!editorIsOpen(screenId))return;
+        int panelW=Math.min(300,Math.max(180,width-12)),panelH=74;
+        int px=Math.max(6,width-panelW-8),py=8;
+        g.fill(px,py,px+panelW,py+panelH,0xEE101820);
+        g.fill(px,py,px+panelW,py+1,GOLD);g.fill(px,py+panelH-1,px+panelW,py+panelH,HI);
+        g.drawString(font,"РЕДАКТОР ИНТЕРФЕЙСА · F8",px+8,py+7,GOLD);
+        String name=selectedElement.isEmpty()?"Элемент не выбран":frameLabels.getOrDefault(screenId+":"+selectedElement,selectedElement);
+        g.drawString(font,font.plainSubstrByWidth("Выбрано: "+name,panelW-16),px+8,py+20,TX);
+        g.drawString(font,"Стрелки — перемещение · Shift — шаг 10",px+8,py+34,MUTED);
+        g.drawString(font,"+/- — размер · C — цвет · B — фон · F — шрифт",px+8,py+47,MUTED);
+        g.drawString(font,"S — сохранить · Escape/F8 — закрыть",px+8,py+60,MUTED);
+        int[] b=selectedBounds(screenId);
+        if(b!=null){g.fill(b[0],b[1],b[0]+b[2],b[1]+1,0xFFFFFF00);g.fill(b[0],b[1]+b[3]-1,b[0]+b[2],b[1]+b[3],0xFFFFFF00);
+            g.fill(b[0],b[1],b[0]+1,b[1]+b[3],0xFFFFFF00);g.fill(b[0]+b[2]-1,b[1],b[0]+b[2],b[1]+b[3],0xFFFFFF00);}
+    }
+
+    public static void commitEditorLayout(String screenId,int width,int height) {
+        for(Map.Entry<String,int[]> entry:previewBounds.entrySet()) {
+            String key=entry.getKey();if(!key.startsWith(screenId+":"))continue;
+            String element=key.substring(screenId.length()+1);int[] b=entry.getValue();
+            setInterfaceElementBounds(screenId,element,width,height,b[0],b[1],b[2],b[3]);
+        }
+    }
+
+    /** Fit a single-line label without allowing it to cross its component bounds. */
+    public static String fitText(Font font, String text, int maxWidth) {
+        if (font == null || text == null || maxWidth <= 0) return "";
+        return font.plainSubstrByWidth(text, maxWidth);
+    }
+
+    /** Draw wrapped text and return the first free logical y coordinate. */
+    public static int wrappedText(GuiGraphics graphics, Font font, String text,
+                                  int x, int y, int maxWidth, int lineHeight, int color, int maxLines) {
+        if (graphics == null || font == null || text == null || maxWidth <= 0 || maxLines <= 0) return y;
+        int lines = 0;
+        for (var line : font.split(net.minecraft.network.chat.Component.literal(text), maxWidth)) {
+            if (lines++ >= maxLines) break;
+            graphics.drawString(font, line, x, y, color);
+            y += Math.max(1, lineHeight);
+        }
+        return y;
+    }
     // ---- цвета
     // Canonical token values mirrored from shared/contracts/ui-theme.json.
     public static final int BG = MaqanUiPalette.BACKGROUND;
@@ -70,16 +406,43 @@ public final class WFUi {
 
     /** Панель окна: тёмный фон, двойной золотой кант, угловые украшения, заголовок с линией. Содержимое начинается с y + 20. */
     public static void panel(GuiGraphics g, Font f, int x, int y, int w, int h, String title) {
+        panel(g,f,x,y,w,h,title,null);
+    }
+
+    /** Panel variant registered in the same editor registry as buttons and tabs. */
+    public static void panel(GuiGraphics g, Font f, int x, int y, int w, int h, String title, String stableElementId) {
         if (w <= 0 || h <= 0) return;
-        g.fill(x, y, x + w, y + h, PANEL);
-        g.fill(x, y, x + w, y + 1, HI);
-        g.fill(x, y + h - 1, x + w, y + h, LO);
+        String screen=activeScreen;
+        String element=screen.isEmpty()?"":(stableElementId==null||stableElementId.isBlank()
+                ?"panel_"+Integer.toUnsignedString((x+":"+y).hashCode(),36):stableElementId);
+        int[] b=screen.isEmpty()?new int[]{x,y,w,h}:resolveButtonBounds(screen,element,x,y,w,h);
+        int px=b[0],py=b[1],pw=Math.max(1,b[2]),ph=Math.max(1,b[3]);
+        if(!screen.isEmpty()){
+            frameBounds.put(screen+":"+rectKey(x,y,w,h),b.clone());
+            frameBounds.put(screen+":"+element,b.clone());
+            frameLabels.put(screen+":"+element,title==null?"Панель":title);
+        }
+        int fill=screen.isEmpty()?PANEL:styledColor(screen,element,"background",PANEL);
+        int border=screen.isEmpty()?HI:styledColor(screen,element,"outline",HI);
+        g.fill(px,py,px+pw,py+ph,fill);
+        g.fill(px,py,px+pw,py+1,border);
+        g.fill(px,py+ph-1,px+pw,py+ph,LO);
         if (title == null) return;
         String clock = ClientClock.known() ? ClientClock.date() + "  " + ClientClock.speed() : "";
         int cw = clock.isEmpty() ? 0 : f.width(clock) + 12;
-        g.drawString(f, f.plainSubstrByWidth(title.toUpperCase(java.util.Locale.ROOT), Math.max(0, w - 22 - cw)), x + 10, y + 7, GOLD);
-        if (!clock.isEmpty()) g.drawString(f, clock, x + w - 10 - f.width(clock), y + 7, ClientClock.paused() ? BAD : MUTED);
-        g.fill(x + 8, y + 18, x + w - 8, y + 19, HI);
+        int titleColor=screen.isEmpty()?GOLD:styledColor(screen,element,"textColor",GOLD);
+        ResourceLocation titleFont=screen.isEmpty()?null:ResourceLocation.tryParse(styledFont(screen,element));
+        Component titleText=Component.literal(f.plainSubstrByWidth(title.toUpperCase(java.util.Locale.ROOT), Math.max(0, pw - 22 - cw)))
+                .withStyle(style->style.withFont(titleFont==null?ResourceLocation.tryBuild("minecraft","default"):titleFont));
+        int titleScale=screen.isEmpty()?100:styledTextScale(screen,element);
+        g.pose().pushPose();
+        float scale=Math.max(0.5F,Math.min(2.0F,titleScale/100.0F));
+        g.pose().translate(px+10,py+7,0);
+        g.pose().scale(scale,scale,1.0F);
+        g.drawString(f,titleText,0,0,titleColor);
+        g.pose().popPose();
+        if (!clock.isEmpty()) g.drawString(f, clock, px + pw - 10 - f.width(clock), py + 7, ClientClock.paused() ? BAD : MUTED);
+        g.fill(px + 8, py + 18, px + pw - 8, py + 19, border);
     }
 
     /** Полупрозрачная панель поверх мира (диалоги): тёмный фон и золотая планка сверху. */
@@ -95,14 +458,46 @@ public final class WFUi {
 
     /** Кнопка. on - включена (золотой кант и текст). */
     public static void button(GuiGraphics g, Font f, int x, int y, int w, int h, String label, boolean enabled, boolean on, boolean hover) {
+        button(g,f,x,y,w,h,label,enabled,on,hover,null);
+    }
+
+    /** Button variant with an explicit semantic id for stable editor profiles. */
+    public static void button(GuiGraphics g, Font f, int x, int y, int w, int h, String label,
+                              boolean enabled, boolean on, boolean hover, String stableElementId) {
         if (w <= 0 || h <= 0) return;
+        String screen=activeScreen;
+        String element=screen.isEmpty()?"":(stableElementId==null||stableElementId.isBlank()
+                ?nextElementId(label,x,y,w,h):stableElementId);
+        int[] bounds=screen.isEmpty()?new int[]{x,y,w,h}:resolveButtonBounds(screen,element,x,y,w,h);
+        int bx=bounds[0],by=bounds[1],bw=Math.max(1,bounds[2]),bh=Math.max(1,bounds[3]);
+        if(!screen.isEmpty()){
+            frameBounds.put(screen+":"+rectKey(x,y,w,h),bounds.clone());
+            frameBounds.put(screen+":"+element,bounds.clone());
+            frameLabels.put(screen+":"+element,label==null?element:label);
+        }
         int fill = !enabled ? INSET : on ? 0xFF1B3442 : hover ? 0xFF1A2B38 : PANEL;
-        g.fill(x, y, x + w, y + h, fill);
-        g.fill(x, y, x + w, y + 1, on || hover ? GOLD : HI);
-        if (on || hover) g.fill(x, y + 1, x + 2, y + h - 1, GOLD);
-        g.fill(x, y + h - 1, x + w, y + h, LO);
-        String t = f.plainSubstrByWidth(label, Math.max(0, w - 6));
-        g.drawString(f, t, x + (w - f.width(t)) / 2, y + (h - 8) / 2 + 1, !enabled ? OFF : on ? GOLD : TX);
+        fill=screen.isEmpty()?fill:styledColor(screen,element,"background",fill);
+        int border=screen.isEmpty()?(on||hover?GOLD:HI):styledColor(screen,element,"outline",on||hover?GOLD:HI);
+        g.fill(bx,by,bx+bw,by+bh,fill);
+        g.fill(bx,by,bx+bw,by+1,border);
+        if(on||hover)g.fill(bx,by+1,bx+2,by+bh-1,border);
+        g.fill(bx,by+bh-1,bx+bw,by+bh,LO);
+        String t=f.plainSubstrByWidth(label,Math.max(0,bw-6));
+        int color=!enabled?OFF:on?GOLD:TX;
+        if(!screen.isEmpty())color=styledColor(screen,element,"textColor",color);
+        ResourceLocation fontId=screen.isEmpty()?null:ResourceLocation.tryParse(styledFont(screen,element));
+        Component text=Component.literal(t).withStyle(style->style.withFont(fontId==null?ResourceLocation.tryBuild("minecraft","default"):fontId));
+        int textScale=100;
+        if(!screen.isEmpty())try{
+            Class<?> manager=Class.forName("dev.maqan.platform.client.ThemeManager");
+            textScale=(Integer)manager.getMethod("interfaceElementTextScale",String.class,String.class).invoke(null,screen,element);
+        }catch(ReflectiveOperationException|LinkageError ignored){}
+        g.pose().pushPose();
+        float scale=Math.max(0.5F,Math.min(2.0F,textScale/100.0F));
+        g.pose().translate(bx+bw/2.0,by+bh/2.0,0);
+        g.pose().scale(scale,scale,1);
+        g.drawCenteredString(f,text,0,-4,color);
+        g.pose().popPose();
     }
 
     /** Заголовок раздела внутри панели (мелкий, золотисто-тёмный, прописными). Возвращает высоту. */
@@ -179,17 +574,12 @@ public final class WFUi {
 
     /** Вкладки в ряд. Возвращает правый край. Клик определяйте через {@link #tabAt}. */
     public static int tabs(GuiGraphics g, Font f, int x, int y, String[] labels, int active, int mx, int my) {
-        int cx = x;
-        for (int i = 0; i < labels.length; i++) {
-            int w = f.width(labels[i]) + 20;
-            boolean on = i == active;
-            boolean hover = over(mx, my, cx, y, w, 18);
-            if (on) g.fill(cx, y, cx + w, y + 18, 0x302A7185);
-            else if (hover) g.fill(cx, y, cx + w, y + 18, 0x182A7185);
-            g.fill(cx, y, cx + w, y + 1, on ? GOLD : HI);
-            if (on) g.fill(cx + 4, y + 16, cx + w - 4, y + 18, GOLD);
-            g.drawString(f, labels[i], cx + 10, y + 5, on ? GOLD : MUTED);
-            cx += w + 2;
+        int cx=x;
+        for(int i=0;i<labels.length;i++){
+            int w=f.width(labels[i])+20;
+            String group = "tabs_" + Integer.toUnsignedString((x + ":" + y).hashCode(), 36);
+            button(g,f,cx,y,w,18,labels[i],true,i==active,over(mx,my,cx,y,w,18),group+"_item_"+i);
+            cx+=w+2;
         }
         return cx;
     }
@@ -473,8 +863,17 @@ public final class WFUi {
 
     /** Ряд вкладок. Возвращает ширину каждой; активная вдавлена и золотая. Расположение кликов считает экран: x + i * (ширина + 2). */
     public static int tabs(GuiGraphics g, Font f, int x, int y, int totalW, String[] labels, int active, int mx, int my) {
-        int n = labels.length, gap = 2, w = (totalW - gap * (n - 1)) / n;
-        for (int i = 0; i < n; i++) button(g, f, x + i * (w + gap), y, w, 15, labels[i], true, i == active, over(mx, my, x + i * (w + gap), y, w, 15));
+        if (labels == null || labels.length == 0 || totalW <= 0) return 0;
+        int n = labels.length, gap = 2;
+        int available = Math.max(n, totalW - gap * (n - 1));
+        int w = Math.max(1, available / n);
+        String group = "tabs_" + Integer.toUnsignedString((x + ":" + y + ":" + totalW).hashCode(), 36);
+        for (int i = 0; i < n; i++) {
+            int bx = x + i * (w + gap);
+            int bw = i == n - 1 ? Math.max(1, x + totalW - bx) : w;
+            button(g, f, bx, y, bw, 15, labels[i], true, i == active,
+                    over(mx, my, bx, y, bw, 15), group + "_item_" + i);
+        }
         return w;
     }
 

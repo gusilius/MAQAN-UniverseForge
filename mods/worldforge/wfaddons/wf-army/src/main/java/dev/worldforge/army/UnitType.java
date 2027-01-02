@@ -27,6 +27,7 @@ public final class UnitType {
         add(m, new UnitType("cavalry", "Конница", 2.4, 1.1, 2.0, 0, 2.5, 0.06, false, Map.of("archer", 1.8, "levy", 1.3)));
         add(m, new UnitType("knight", "Рыцари", 3.2, 2.0, 1.5, 0, 5.0, 0.12, false, Map.of("levy", 1.5, "archer", 1.5)));
         add(m, new UnitType("siege", "Осадные машины", 0.3, 0.3, 0.6, 1.0, 12.0, 0.2, false, Map.of()));
+        add(m, new UnitType("scout", "Разведчики", 0.8, 0.5, 1.8, 0, 1.5, 0.035, false, Map.of()));
         return m;
     }
 

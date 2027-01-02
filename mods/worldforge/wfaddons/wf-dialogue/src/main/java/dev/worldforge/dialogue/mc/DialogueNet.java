@@ -24,7 +24,7 @@ public final class DialogueNet {
     private DialogueNet() {}
 
     public static void init() {
-        CHANNEL = NetworkRegistry.newSimpleChannel(new ResourceLocation("wf_dialogue", "main"), () -> PROTO,
+        CHANNEL = NetworkRegistry.newSimpleChannel(ResourceLocation.tryBuild("wf_dialogue", "main"), () -> PROTO,
                 PROTO::equals, PROTO::equals);
         CHANNEL.registerMessage(0, OpenView.class, OpenView::encode, OpenView::decode, OpenView::handle);
         CHANNEL.registerMessage(1, Close.class, Close::encode, Close::decode, Close::handle);

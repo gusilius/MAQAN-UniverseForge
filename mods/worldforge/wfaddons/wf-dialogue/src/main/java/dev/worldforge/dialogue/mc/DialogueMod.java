@@ -30,8 +30,8 @@ public class DialogueMod {
     private static final int SAVE_EVERY = 6000;
     private static long ticks;
 
-    public DialogueMod() {
-        FMLJavaModLoadingContext.get().getModEventBus().addListener((FMLCommonSetupEvent e) -> e.enqueueWork(DialogueNet::init));
+    public DialogueMod(FMLJavaModLoadingContext context) {
+        context.getModEventBus().addListener((FMLCommonSetupEvent e) -> e.enqueueWork(DialogueNet::init));
         MinecraftForge.EVENT_BUS.register(this);
     }
 

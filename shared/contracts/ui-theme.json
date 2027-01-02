@@ -13,8 +13,8 @@
     "text": "#E8EEF5",
     "textMuted": "#8292A5",
     "textDisabled": "#556474",
-    "accent": "#69CDE2",
-    "accentSoft": "#477F91",
+    "accent": "#E6C068",
+    "accentSoft": "#8C6938",
     "success": "#67B85C",
     "warning": "#E5BD78",
     "danger": "#D9503A",
@@ -30,7 +30,7 @@
   "principles": [
     "Keep the spatial map and simulation data visually dominant.",
     "Use flat near-black surfaces and restrained one-pixel separators.",
-    "Use cyan for active navigation and focus, not decorative framing.",
+    "Use restrained gold for active navigation and focus, not decorative framing.",
     "Preserve semantic status colors for success, warning, danger and information.",
     "Never replace source-backed data with illustrative placeholders.",
     "Keep each module independently installable and its data ownership unchanged."

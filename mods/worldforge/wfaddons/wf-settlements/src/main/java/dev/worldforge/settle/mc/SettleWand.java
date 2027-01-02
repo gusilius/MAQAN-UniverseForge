@@ -3,6 +3,8 @@ package dev.worldforge.settle.mc;
 import dev.worldforge.settle.Building;
 import dev.worldforge.settle.Defs;
 import dev.worldforge.settle.Settlement;
+import dev.worldforge.mod.Json;
+import dev.worldforge.mod.WFNet;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -17,8 +19,10 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.event.TickEvent;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -33,6 +37,10 @@ public class SettleWand extends Item {
     private static List<String> ids() {
         Defs d = SettleMod.DEFS;
         return d == null ? new ArrayList<>() : new ArrayList<>(d.buildings.keySet());
+    }
+
+    static int heightOffset(ItemStack st) {
+        return Math.max(-64, Math.min(64, st.hasTag() ? st.getTag().getInt("height_offset") : 0));
     }
 
     static String selected(ItemStack st) {
@@ -79,21 +87,64 @@ public class SettleWand extends Item {
             return InteractionResult.FAIL;
         }
         BlockPos pos = ctx.getClickedPos();
+        ServerPlayer sp = (ServerPlayer) pl;
+        ItemStack wand = ctx.getItemInHand();
+        // Right-clicking an existing physical footprint inspects it instead of
+        // accidentally creating a second blueprint on top of the current building.
+        Colony existingColony = SettleMod.nearest(sl, pos.getX(), pos.getZ());
+        if (existingColony != null && !ctx.isSecondaryUseActive()) {
+            for (Building existing : existingColony.s.buildings) {
+                Colony.Site site = existingColony.sites.get(existing.uid);
+                int minX = site == null ? existingColony.worldX(existing) - existing.def.sizeX / 2 : site.x;
+                int minY = site == null ? sl.getMinBuildHeight() : site.y;
+                int minZ = site == null ? existingColony.worldZ(existing) - existing.def.sizeZ / 2 : site.z;
+                int sx = site == null ? existing.def.sizeX : site.sx;
+                int sy = site == null ? sl.getMaxBuildHeight() - minY : site.sy;
+                int sz = site == null ? existing.def.sizeZ : site.sz;
+                if (pos.getX() < minX || pos.getX() >= minX + sx
+                        || pos.getY() < minY || pos.getY() >= minY + sy
+                        || pos.getZ() < minZ || pos.getZ() >= minZ + sz) continue;
+                SettleViews.sendBuildingInfo(sp, existingColony, existing);
+                return InteractionResult.SUCCESS;
+            }
+        }
+        if (ctx.isSecondaryUseActive()) {
+            int rotation = Math.floorMod(wand.getOrCreateTag().getInt("rotation") + 1, 4);
+            wand.getOrCreateTag().putInt("rotation", rotation);
+            say(pl, "Поворот схемы: " + (rotation * 90) + "° · ПКМ для размещения", false);
+            return InteractionResult.SUCCESS;
+        }
         Colony c = SettleMod.nearest(sl, pos.getX(), pos.getZ());
         if (c == null) {
             say(pl, "Нет поселения: /wfsettle found <имя>", true);
             return InteractionResult.FAIL;
         }
-        ServerPlayer sp = (ServerPlayer) pl;
-        String def = selected(ctx.getItemInHand());
-        String payload = def + "|" + pos.getX() + "|" + pos.getZ();
+        String def = selected(wand);
+        int rotation = Math.floorMod(wand.getOrCreateTag().getInt("rotation"), 4);
+        // Anchor to the exact surface face the player targeted. Heightmap-only placement
+        // silently ignored elevated terraces, slabs and upper faces of uneven terrain.
+        int baseY = pos.getY() + (ctx.getClickedFace() == net.minecraft.core.Direction.UP ? 1 : 0)
+                + heightOffset(wand);
+        String payload = def + "|" + pos.getX() + "|" + baseY + "|" + pos.getZ() + "|" + rotation;
         var task = executeWandAction(sp, c, "settlement.wand_place", payload,
                 (req, attempt) -> {
                     try {
                         Building building = c.s.place(def, pos.getX() - c.cx, pos.getZ() - c.cz);
-                        if (!SettleMod.persistActionMutation(sp.server, c))
-                            return dev.worldforge.mod.api.ActionResult.fail("Здание создано в памяти, но снимок поселения не сохранён; дальнейшие изменения заблокированы до сверки");
-                        return dev.worldforge.mod.api.ActionResult.ok("Заложено: " + building.def.name + " #" + building.uid);
+                        if (!BuildingSite.initializeSite(sl, c, building, pos.getX(), baseY, pos.getZ(), rotation)) {
+                            c.s.cancel(building.uid);
+                            return dev.worldforge.mod.api.ActionResult.fail(
+                                    "Участок недоступен: чанк не загружен, защищённый блок или пересечение с другой площадкой");
+                        }
+                        if (!SettleMod.persistActionMutation(sp.server, c)) {
+                            // Roll back both halves of the in-memory placement. A failed durable
+                            // snapshot must never leave an orphan Colony.Site or a phantom building.
+                            c.sites.remove(building.uid);
+                            c.s.cancel(building.uid);
+                            return dev.worldforge.mod.api.ActionResult.fail(
+                                    "Сохранение площадки не удалось; здание и физическая площадка откачены. Изменения поселения заблокированы до сверки");
+                        }
+                        return dev.worldforge.mod.api.ActionResult.ok("Площадка «" + building.def.name
+                                + "» #" + building.uid + " · схема " + rotation * 90 + "° · ожидает бригаду и материалы");
                     } catch (Settlement.OrderException ex) {
                         return dev.worldforge.mod.api.ActionResult.fail(ex.getMessage());
                     }
@@ -128,12 +179,102 @@ public class SettleWand extends Item {
                 }, executor, null, minute, dev.worldforge.mod.WorldForgeMod.actionExecutionFile(player.server));
     }
 
+    private static void syncPreview(ServerPlayer player, ItemStack stack) {
+        if (SettleMod.DEFS == null) return;
+        String id = selected(stack);
+        Defs.Building definition = SettleMod.DEFS.buildings.get(id);
+        if (definition == null) return;
+        int rotation = Math.floorMod(stack.getOrCreateTag().getInt("rotation"), 4);
+        Blueprints.Plan plan = Blueprints.rotate(Blueprints.get(player.serverLevel(), definition), rotation);
+        String dimension = player.serverLevel().dimension().location().toString();
+        int heightOffset = heightOffset(stack);
+        String signature = id + "|" + rotation + "|" + heightOffset + "|" + dimension + "|"
+                + (plan == null ? "missing" : plan.sx() + "x" + plan.sy() + "x" + plan.sz()
+                + "|" + plan.blocks().hashCode() + "|" + plan.error());
+        var tag = stack.getOrCreateTag();
+        if (signature.equals(tag.getString("wf_preview_sig"))) return;
+        tag.putString("wf_preview_sig", signature);
+        java.util.Map<String, Object> payload = new java.util.LinkedHashMap<>();
+        payload.put("dimension", dimension); payload.put("def", id); payload.put("rotation", rotation);
+        payload.put("height_offset", heightOffset);
+        payload.put("sx", plan == null ? 0 : plan.sx()); payload.put("sy", plan == null ? 0 : plan.sy());
+        payload.put("sz", plan == null ? 0 : plan.sz()); payload.put("error", plan == null ? "Чертёж не загружен" : plan.error());
+        java.util.List<Object> cells = new java.util.ArrayList<>();
+        if (plan != null && plan.valid()) for (Blueprints.Entry entry : plan.blocks()) {
+            java.util.Map<String, Object> cell = new java.util.LinkedHashMap<>();
+            cell.put("x", entry.x()); cell.put("y", entry.y()); cell.put("z", entry.z());
+            cell.put("state", entry.state().toString()); cells.add(cell);
+        }
+        payload.put("blocks", cells);
+        WFNet.sendView(player, "wf_settle:preview", Json.write(payload));
+    }
+
     /** Жезл не ломает блоки в творческом режиме (ЛКМ - это приказ). */
     @Override
     public boolean canAttackBlock(BlockState state, Level level, BlockPos pos, Player player) { return false; }
 
     /** ЛКМ жезлом по зданию отменяет его. */
     public static final class Events {
+        /**
+         * When the RTS selection is retained and the player clicks an existing physical
+         * building ghost with the settlement wand, send a server-authoritative assignment
+         * command instead of creating a second overlapping site.
+         */
+
+        @SubscribeEvent
+        public void assignSelectedBuilders(PlayerInteractEvent.RightClickBlock event) {
+            if (!event.getLevel().isClientSide || !(event.getItemStack().getItem() instanceof SettleWand)) return;
+            List<Integer> selected = selectedRtsWorkers();
+            if (selected.isEmpty()) return;
+            BlockPos pos = event.getPos();
+            String ids = selected.stream().distinct().limit(200).map(String::valueOf)
+                    .collect(java.util.stream.Collectors.joining(","));
+            String command = "wfsettle assign-at " + pos.getX() + " " + pos.getY() + " " + pos.getZ() + " " + ids;
+            try {
+                Class<?> views = Class.forName("dev.worldforge.mod.client.ClientViews");
+                views.getMethod("command", String.class).invoke(null, command);
+                event.setCanceled(true);
+                event.setCancellationResult(InteractionResult.SUCCESS);
+            } catch (ReflectiveOperationException | LinkageError ignored) {
+                // wf_rts/client view bridge is optional; without it normal wand placement remains available.
+            }
+        }
+
+        private static List<Integer> selectedRtsWorkers() {
+            if (!net.minecraftforge.fml.ModList.get().isLoaded("wf_rts")) return List.of();
+            try {
+                // The unified RTS/Total War command screen is the normal selection owner
+                // when wf_troops is installed; standalone RtsHud is the fallback.
+                if (net.minecraftforge.fml.ModList.get().isLoaded("wf_troops")) {
+                    Class<?> screen = Class.forName("dev.worldforge.troops.mc.client.CommandScreen");
+                    Object value = screen.getMethod("selectedSettlementWorkerIds").invoke(null);
+                    if (value instanceof List<?> raw) {
+                        List<Integer> ids = new ArrayList<>();
+                        for (Object item : raw) if (item instanceof Number n && n.intValue() > 0) ids.add(n.intValue());
+                        if (!ids.isEmpty()) return ids.stream().distinct().limit(200).toList();
+                    }
+                }
+                Class<?> client = Class.forName("dev.worldforge.rts.mc.client.RtsClient");
+                Object value = client.getMethod("selectedWorkerIds").invoke(null);
+                if (!(value instanceof List<?> raw)) return List.of();
+                List<Integer> ids = new ArrayList<>();
+                for (Object item : raw) if (item instanceof Number n && n.intValue() > 0) ids.add(n.intValue());
+                return ids.stream().distinct().limit(200).toList();
+            } catch (ReflectiveOperationException | LinkageError ignored) {
+                return List.of();
+            }
+        }
+
+        @SubscribeEvent
+        public void previewTick(TickEvent.PlayerTickEvent event) {
+            if (event.phase != TickEvent.Phase.END || !(event.player instanceof ServerPlayer player)
+                    || player.tickCount % 10 != 0) return;
+            ItemStack stack = player.getMainHandItem().getItem() instanceof SettleWand
+                    ? player.getMainHandItem()
+                    : player.getOffhandItem().getItem() instanceof SettleWand ? player.getOffhandItem() : ItemStack.EMPTY;
+            if (!stack.isEmpty()) syncPreview(player, stack);
+        }
+
         @SubscribeEvent
         public void leftClick(PlayerInteractEvent.LeftClickBlock e) {
             if (!(e.getItemStack().getItem() instanceof SettleWand)) return;
@@ -144,12 +285,19 @@ public class SettleWand extends Item {
             if (!op(pl)) return;
             BlockPos pos = e.getPos();
             Colony c = SettleMod.nearest(sl, pos.getX(), pos.getZ());
-            Building b = c == null ? null : c.buildingAt(pos.getX(), pos.getZ());
+            Building b = c == null ? null : c.buildingAt(pos.getX(), pos.getY(), pos.getZ());
             if (b == null) {
-                say(pl, "Здесь нет здания", true);
+                say(pl, "Здесь нет зарегистрированной площадки здания", true);
                 return;
             }
             ServerPlayer sp = (ServerPlayer) pl;
+            // A normal click inspects the persistent physical site. Destructive cancellation
+            // is deliberately explicit (sneak + left click), so inspector and cancel handlers
+            // cannot race or depend on Forge event listener order.
+            if (!pl.isShiftKeyDown()) {
+                SettleViews.sendBuildingInfo(sp, c, b);
+                return;
+            }
             String payload = Integer.toString(b.uid);
             var task = executeWandAction(sp, c, "settlement.wand_cancel", payload,
                     (req, attempt) -> {

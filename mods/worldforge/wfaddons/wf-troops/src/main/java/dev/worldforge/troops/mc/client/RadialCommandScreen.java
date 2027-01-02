@@ -102,15 +102,23 @@ final class RadialCommandScreen extends Screen {
         String target = "";
         double x = 0, z = 0;
 
+        // Use the exact rendered-camera ray used by RTS movement/selection. Vanilla
+        // mc.hitResult can refer to a different camera pose and has no walkable-height
+        // fallback, so it must not be used for radial command destinations.
+        double screenX = mc.getWindow().getGuiScaledWidth() * 0.5D;
+        double screenY = mc.getWindow().getGuiScaledHeight() * 0.5D;
+        CommandMode.CursorDebug cursor = CommandMode.cursorDebugAt(mc, screenX, screenY);
+        HitResult aimed = cursor == null ? null : cursor.target();
+
         if (kind == Squads.Kind.ATTACK) {
-            if (!(mc.hitResult instanceof EntityHitResult hit)
+            if (!(aimed instanceof EntityHitResult hit)
                     || !(hit.getEntity() instanceof LivingEntity living)
                     || !living.isAlive() || CommandMode.selectable(mc, living)
                     || (!(living instanceof Enemy) && !(living instanceof TroopEntity && !CommandMode.selectable(mc, living)))) return;
             target = living.getUUID().toString();
         } else if (kind == Squads.Kind.MOVE || kind == Squads.Kind.ATTACK_MOVE || kind == Squads.Kind.PATROL) {
-            if (!(mc.hitResult instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK) return;
-            Vec3 point = hit.getLocation();
+            Vec3 point = CommandMode.groundAt(mc, screenX, screenY);
+            if (point == null) return;
             x = point.x;
             z = point.z;
         }

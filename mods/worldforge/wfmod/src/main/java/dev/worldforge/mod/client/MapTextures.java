@@ -39,6 +39,8 @@ public final class MapTextures {
     private static DynamicTexture tex;
     private static int builtRev = -1;
     private static volatile boolean building;
+    private static volatile String requestedMode = "";
+    private static int buildToken;
     private static int counter;
 
     private MapTextures() {}
@@ -54,19 +56,32 @@ public final class MapTextures {
             release();
             return;
         }
+        requestedMode = wantMode;
         if (building || (builtRev == ClientState.revision && wantMode.equals(mode) && id != null)) return;
         building = true;
+        final int token = ++buildToken;
         final int rev = ClientState.revision;
         final TitleData copy = st.titles.copy();
-        final int[] terrain = ClientState.terrain;
         final int tw = st.w, th = st.h;
+        final long pixelCount = (long) tw * th;
+        // The raster pipeline temporarily holds several int[] buffers (base, labels, output).
+        // Cap the source image before allocation to avoid multi-hundred-megabyte spikes.
+        final long maxPixels = 16L * 1024L * 1024L;
+        if (tw <= 0 || th <= 0 || pixelCount > maxPixels) {
+            building = false;
+            return;
+        }
+        final int[] terrainSnapshot;
+        int[] sourceTerrain = ClientState.terrain;
+        if (sourceTerrain != null && sourceTerrain.length == (int) pixelCount) {
+            terrainSnapshot = sourceTerrain.clone();
+        } else {
+            terrainSnapshot = new int[(int) pixelCount];
+            java.util.Arrays.fill(terrainSnapshot, 0xFF1E2A3A);
+        }
         CompletableFuture.supplyAsync(() -> {
             Result r = new Result();
-            int[] base = terrain;
-            if (base == null || base.length != tw * th) {
-                base = new int[tw * th];
-                java.util.Arrays.fill(base, 0xFF1E2A3A);
-            }
+            int[] base = terrainSnapshot;
             r.img = MapImages.render(copy, base, wantMode);
             r.w = tw;
             r.h = th;
@@ -75,8 +90,11 @@ public final class MapTextures {
             r.labels = makeLabels(copy, wantMode);
             return r;
         }).whenComplete((r, err) -> Minecraft.getInstance().execute(() -> {
+            if (token != buildToken) return;
             building = false;
-            if (err != null || r == null) return;
+            // A newer world snapshot, requested layer, or screen lifecycle may supersede this raster pass.
+            if (err != null || r == null || ClientState.state == null
+                    || rev != ClientState.revision || !wantMode.equals(requestedMode)) return;
             upload(r, rev, wantMode);
         }));
     }
@@ -94,22 +112,47 @@ public final class MapTextures {
             }
         } else if (MapImages.isProp(m)) {
             MapImages.PropInfo pi = MapImages.propInfo(d, m.substring(2));
-            double[] sx = new double[pi.vals.size() + 1], sy = new double[pi.vals.size() + 1];
-            int[] cnt = new int[pi.vals.size() + 1];
-            for (TitleData.Title t : d.allTitles()) {
-                if (t.tier != 0 || t.id >= pi.lut.length || pi.lut[t.id] == 0) continue;
-                int v = pi.lut[t.id];
-                sx[v] += t.capNx * d.w; sy[v] += t.capNy * d.h; cnt[v]++;
+            int valueCount = pi.vals.size() + 1;
+            double[] sx = new double[valueCount], sy = new double[valueCount];
+            int[] count = new int[valueCount];
+            for (TitleData.Title title : d.allTitles()) {
+                if (title.tier != 0 || title.id >= pi.lut.length) continue;
+                int value = pi.lut[title.id];
+                if (value <= 0 || value >= valueCount) continue;
+                sx[value] += title.capNx * d.w;
+                sy[value] += title.capNy * d.h;
+                count[value]++;
             }
-            for (int v = 1; v <= pi.vals.size(); v++) {
-                if (cnt[v] == 0) continue;
-                double mx = sx[v] / cnt[v], my = sy[v] / cnt[v], best = Double.MAX_VALUE, bx = mx, by = my;
-                for (TitleData.Title t : d.allTitles()) {           // центр ставим в ближайшее баронство со значением, чтобы подпись не попала в море
-                    if (t.tier != 0 || t.id >= pi.lut.length || pi.lut[t.id] != v) continue;
-                    double px = t.capNx * d.w, py = t.capNy * d.h, dd = (px - mx) * (px - mx) + (py - my) * (py - my);
-                    if (dd < best) { best = dd; bx = px; by = py; }
+
+            // Find the nearest real barony to each property's centroid in one additional
+            // pass. The previous value-by-value scan was O(values * titles), which became
+            // expensive on large atlases with many distinct culture/faith/resource values.
+            double[] centerX = new double[valueCount], centerY = new double[valueCount];
+            double[] bestDistance = new double[valueCount];
+            double[] bestX = new double[valueCount], bestY = new double[valueCount];
+            java.util.Arrays.fill(bestDistance, Double.POSITIVE_INFINITY);
+            for (int value = 1; value < valueCount; value++) {
+                if (count[value] == 0) continue;
+                centerX[value] = sx[value] / count[value];
+                centerY[value] = sy[value] / count[value];
+            }
+            for (TitleData.Title title : d.allTitles()) {
+                if (title.tier != 0 || title.id >= pi.lut.length) continue;
+                int value = pi.lut[title.id];
+                if (value <= 0 || value >= valueCount || count[value] == 0) continue;
+                double px = title.capNx * d.w, py = title.capNy * d.h;
+                double dx = px - centerX[value], dy = py - centerY[value];
+                double distance = dx * dx + dy * dy;
+                if (distance < bestDistance[value]) {
+                    bestDistance[value] = distance;
+                    bestX[value] = px;
+                    bestY[value] = py;
                 }
-                out.add(new Label(pi.vals.get(v - 1), bx, by, pi.area[v - 1] / (d.bpp * d.bpp) * 0.5));
+            }
+            for (int value = 1; value < valueCount; value++) {
+                if (count[value] == 0) continue;
+                out.add(new Label(pi.vals.get(value - 1), bestX[value], bestY[value],
+                        pi.area[value - 1] / (d.bpp * d.bpp) * 0.5));
             }
         } else {
             int ti = -1;
@@ -125,6 +168,11 @@ public final class MapTextures {
     }
 
     private static void upload(Result r, int rev, String m) {
+        if (r == null || r.w <= 0 || r.h <= 0
+                || (long) r.w * r.h > 16L * 1024L * 1024L
+                || r.img == null || r.img.length != r.w * r.h
+                || r.titles == null || !m.equals(requestedMode)
+                || ClientState.state == null || rev != ClientState.revision) return;
         Minecraft mc = Minecraft.getInstance();
         NativeImage ni = new NativeImage(r.w, r.h, false);
         for (int z = 0; z < r.h; z++) {
@@ -134,7 +182,7 @@ public final class MapTextures {
             }
         }
         DynamicTexture nt = new DynamicTexture(ni);
-        ResourceLocation nid = new ResourceLocation("worldforge", "map/" + (counter++));
+        ResourceLocation nid = ResourceLocation.fromNamespaceAndPath("worldforge", "map/" + (counter++));
         mc.getTextureManager().register(nid, nt);
         ResourceLocation old = id;
         id = nid;
@@ -150,10 +198,17 @@ public final class MapTextures {
     }
 
     public static void release() {
+        buildToken++;
+        building = false;
+        requestedMode = "";
         if (id != null) Minecraft.getInstance().getTextureManager().release(id);
         id = null;
         tex = null;
         titles = null;
+        lut = null;
+        labels = List.of();
+        w = 0;
+        h = 0;
         builtRev = -1;
         mode = "";
     }

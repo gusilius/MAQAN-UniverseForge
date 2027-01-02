@@ -25,7 +25,7 @@ public final class WFNet {
     private WFNet() {}
 
     public static void init() {
-        CHANNEL = NetworkRegistry.newSimpleChannel(new ResourceLocation(WorldForgeMod.MOD_ID, "main"), () -> PROTO,
+        CHANNEL = NetworkRegistry.newSimpleChannel(ResourceLocation.fromNamespaceAndPath(WorldForgeMod.MOD_ID, "main"), () -> PROTO,
                 NetworkRegistry.acceptMissingOr(PROTO), NetworkRegistry.acceptMissingOr(PROTO));
         CHANNEL.registerMessage(0, Blob.class, Blob::encode, Blob::decode, Blob::handle);
         CHANNEL.registerMessage(1, NeedTerrain.class, (m, b) -> { }, b -> new NeedTerrain(), NeedTerrain::handle);

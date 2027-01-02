@@ -69,8 +69,10 @@ public final class MilitaryMusterLedger {
             manpowerDelta = integerMap(manpowerDelta, false);
             if (manpowerDelta.isEmpty() || manpowerDelta.values().stream().anyMatch(value -> value >= 0))
                 throw new IllegalArgumentException("muster manpower delta must contain only negative values");
-            if (stockDebits == null || stockDebits.isEmpty() || stockDebits.size() > 64)
-                throw new IllegalArgumentException("muster requires 1..64 stock debits");
+            // Campaign battle deployments consume an already-funded strategic army reserve;
+            // unlike recruitment-site musters they have no second settlement-stock debit.
+            if (stockDebits == null || stockDebits.size() > 64)
+                throw new IllegalArgumentException("muster supports at most 64 stock debits");
             stockDebits = List.copyOf(stockDebits);
             if (squads == null || squads.isEmpty() || squads.size() > 128)
                 throw new IllegalArgumentException("muster requires 1..128 squad plans");

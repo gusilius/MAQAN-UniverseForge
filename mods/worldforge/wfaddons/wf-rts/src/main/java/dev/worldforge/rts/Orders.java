@@ -38,6 +38,8 @@ public final class Orders {
     // ------------------------------------------------------------------ строки команд (единственное место, где они собираются)
 
     public static String assignCmd(int worker, int uid) { return "wfsettle assign " + worker + " " + uid; }
+    public static String queueBuilderCmd(int worker, int uid) { return "wfsettle queue-builder " + worker + " " + uid; }
+    public static String urgentBuilderCmd(int worker, int uid) { return "wfsettle urgent-builder " + worker + " " + uid; }
 
     public static String unassignCmd(int worker) { return "wfsettle unassign " + worker; }
 
@@ -157,10 +159,24 @@ public final class Orders {
         AssignPlan p = planAssign(s, workers, uid);
         Result r = new Result();
         if (p.ok.isEmpty()) { r.message = p.firstReason.isEmpty() ? "Некого назначать" : p.firstReason; return r; }
-        for (int id : p.ok) r.commands.add(assignCmd(id, uid));
-        r.ok = true;
         Building b = s.building(uid);
+        for (int id : p.ok) r.commands.add(b.state == Building.State.DONE ? assignCmd(id, uid) : queueBuilderCmd(id, uid));
+        r.ok = true;
         r.message = "В " + b.def.name + (p.ok.size() == 1 ? ": 1 рабочий" : ": рабочих " + p.ok.size()) + (p.skipped > 0 ? " (не подошло " + p.skipped + ": " + p.firstReason + ")" : "");
+        return r;
+    }
+
+    /** Shift+right-click a construction site: switch now and preserve the interrupted site in queue. */
+    public static Result urgentAssign(Settlement s, Collection<Integer> workers, int uid) {
+        Building b = s.building(uid);
+        if (b == null || b.state == Building.State.DONE) return Result.fail("Нет активной строительной площадки");
+        Result r = new Result();
+        for (int id : new LinkedHashSet<>(workers)) {
+            Worker w = s.worker(id);
+            if (w != null && w.canPerform("builder")) r.commands.add(urgentBuilderCmd(id, uid));
+        }
+        r.ok = !r.commands.isEmpty();
+        r.message = r.ok ? "Срочное перенаправление на " + b.def.name + ": " + r.commands.size() + " рабочих" : "Нет выбранных строителей";
         return r;
     }
 

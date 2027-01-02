@@ -12,6 +12,7 @@ import dev.worldforge.genesis.GenesisDefs;
 import dev.worldforge.genesis.GenesisActionIds;
 import dev.worldforge.people.Character;
 import dev.worldforge.people.CharacterRegistry;
+import dev.worldforge.people.CharacterAccessService;
 import dev.worldforge.people.mc.PeopleMod;
 import dev.worldforge.mod.WFNet;
 import dev.worldforge.mod.WFPerm;
@@ -27,7 +28,7 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -42,6 +43,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.storage.LevelResource;
 import net.minecraftforge.common.MinecraftForge;
@@ -143,7 +145,11 @@ public class GenesisMod {
         if (GENESIS.isDone(owner(sp))) {
             Draft finished = GENESIS.finished(owner(sp));
             try {
-                if (finished != null) ensurePlayerCharacter(sp, finished);
+                if (finished != null) {
+                    try (CharacterAccessService.Lease ignored = ensurePlayerCharacter(sp, finished)) {
+                        // The profile synchronization has completed while the identity was pinned.
+                    }
+                }
             } catch (RuntimeException ex) {
                 LOGGER.error("wf_genesis: cannot resolve canonical Character for player {}: {}", sp.getName().getString(), ex.toString(), ex);
                 sp.sendSystemMessage(Component.literal("Персонаж загружен, но его WorldForge Character не удалось восстановить. Сохранение не перезаписано; обратитесь к администратору."));
@@ -185,6 +191,9 @@ public class GenesisMod {
 
     // ------------------------------------------------------------------ размер тела по внешности
 
+    // Forge 1.20.1 deprecates this event for removal but exposes no replacement
+    // for runtime player-dimension overrides; retain this narrow compatibility hook.
+    @SuppressWarnings("removal")
     @SubscribeEvent
     public void onSize(EntityEvent.Size e) {
         if (!(e.getEntity() instanceof Player p)) return;
@@ -375,7 +384,8 @@ public class GenesisMod {
     }
 
     private static void apply(ServerPlayer sp, Draft d) {
-        Character person = ensurePlayerCharacter(sp, d);
+        try (CharacterAccessService.Lease personLease = ensurePlayerCharacter(sp, d)) {
+        Character person = personLease.get();
         String o = owner(sp);
         GenesisDefs.Start st = DEFS.starts.get(d.start);
         Origins og = OriginsMod.ORIGINS;
@@ -451,7 +461,7 @@ public class GenesisMod {
             String grantBase = "genesis:" + sp.getUUID();
             give(sp, Items.GOLD_NUGGET, st.gold() * 10, grantBase + ":gold");
             for (var e : st.items().entrySet()) {
-                Item it = BuiltInRegistries.ITEM.get(new ResourceLocation(e.getKey().contains(":") ? e.getKey() : "minecraft:" + e.getKey()));
+                Item it = ForgeRegistries.ITEMS.getValue(ResourceLocation.tryParse(e.getKey().contains(":") ? e.getKey() : "minecraft:" + e.getKey()));
                 if (it != Items.AIR) give(sp, it, e.getValue(), grantBase + ":item:" + e.getKey());
                 else LOGGER.warn("wf_genesis: нет предмета {}", e.getKey());
             }
@@ -462,13 +472,14 @@ public class GenesisMod {
         // Import the just-created player's real vanilla inventory, including tagged Genesis starter grants,
         // into the canonical Character ledger before Genesis confirmation is persisted.
         dev.worldforge.people.mc.PlayerInventoryBridge.initialize(sp, person);
+        }
     }
 
     /**
      * Genesis creates the player's one canonical Character. Player UUID and progression owner
      * remain external account/profile keys; they point to this same world-wide person record.
      */
-    private static Character ensurePlayerCharacter(ServerPlayer sp, Draft draft) {
+    private static CharacterAccessService.Lease ensurePlayerCharacter(ServerPlayer sp, Draft draft) {
         if (!ModList.get().isLoaded("wf_people"))
             throw new IllegalStateException("Genesis requires wf_people to create the canonical player Character");
         if (!PeopleMod.playerRegistryAvailable())
@@ -479,12 +490,17 @@ public class GenesisMod {
         CharacterRegistry playerRegistry = PeopleMod.playerRegistry();
         if (playerRegistry == null || !PeopleMod.playerRegistryAvailable())
             throw new IllegalStateException("Dedicated player Character partition is unavailable");
-        Character person = dev.worldforge.genesis.PlayerCharacterBinding.resolveOrCreate(
+        CharacterAccessService.Lease personLease = dev.worldforge.genesis.PlayerCharacterBinding.resolveOrCreate(
                 playerUuid, savedGlobalId, PeopleMod.authority(),
                 PeopleMod.registries().values(), playerRegistry,
                 name, draft.race, "m", PeopleMod.YEAR - 20);
+        try {
+        Character person = personLease.get();
         boolean firstGenesisSync = !Boolean.TRUE.equals(person.props.get("genesis.initialized"));
         person.props.put("genesis.player_uuid", playerUuid);
+        CharacterRegistry personRegistry = PeopleMod.authority().registryForGlobal(person.globalId);
+        if (personRegistry == null) throw new IllegalStateException("Canonical player Character registry disappeared");
+        personRegistry.indexPlayerBinding(person.id, playerUuid);
         person.props.put("genesis.profile_owner", owner(sp));
         person.props.put("genesis.race", draft.race);
         person.props.put("genesis.start", draft.start);
@@ -505,7 +521,12 @@ public class GenesisMod {
         if (!PeopleMod.persistCharacter(person, sp.getServer()))
             throw new IllegalStateException("Canonical player Character could not be durably saved");
         PeopleMod.bindPlayerCharacter(sp.getUUID(), person);
-        return person;
+        personLease.markDirty();
+        return personLease;
+        } catch (RuntimeException | Error failure) {
+            personLease.close();
+            throw failure;
+        }
     }
 
     private static void give(ServerPlayer sp, Item it, int n, String grantId) {
@@ -534,10 +555,10 @@ public class GenesisMod {
         int freeCapacity = 0;
         for (int slot = 0; slot < sp.getInventory().getContainerSize(); slot++) {
             ItemStack stack = sp.getInventory().getItem(slot);
-            if (stack.isEmpty()) freeCapacity += it.getMaxStackSize();
+            if (stack.isEmpty()) freeCapacity += new ItemStack(it).getMaxStackSize();
             else if (stack.is(it) && stack.hasTag()
                     && grantId.equals(stack.getTag().getString("wf_genesis_grant"))) {
-                freeCapacity += Math.max(0, it.getMaxStackSize() - stack.getCount());
+                freeCapacity += Math.max(0, stack.getMaxStackSize() - stack.getCount());
             }
         }
         if (freeCapacity < remaining) {
@@ -545,7 +566,7 @@ public class GenesisMod {
                     + "; clear " + (remaining - freeCapacity) + " item capacity and retry after server reconciliation");
         }
         while (remaining > 0) {
-            ItemStack stack = new ItemStack(it, Math.min(remaining, it.getMaxStackSize()));
+            ItemStack stack = new ItemStack(it, Math.min(remaining, new ItemStack(it).getMaxStackSize()));
             stack.getOrCreateTag().putString("wf_genesis_grant", grantId);
             int count = stack.getCount();
             if (!sp.getInventory().add(stack)) {
@@ -569,30 +590,33 @@ public class GenesisMod {
         boolean settle = settleLoaded() && SettleBridge.ready();
         switch (st.spawn()) {
             case "here" -> {
-                BlockPos at = BlockPos.containing(sp.position());
-                if (st.leader() && settle) foundFor(sp, d, st, lv, at);
-                else if (st.leader()) sp.sendSystemMessage(Component.literal("Поселения недоступны: нет мода wf_settle. Вы просто начинаете здесь."));
+                // Genesis selects the player's race, origin and appearance only.
+                // It must never found a settlement or create population/political records.
+                if (st.leader() && !settle) {
+                    sp.sendSystemMessage(Component.literal("Поселения недоступны: wf_settle не загружен. Персонаж создан без основания поселения."));
+                }
             }
             case "settlement" -> {
-                if (!settle) { teleport(sp, lv, scatter(lv, spawn, 150, 500, rng)); break; }
-                var c = SettleBridge.nearest(lv, sp.getX(), sp.getZ(), 4000);
-                BlockPos at;
-                if (c != null) at = new BlockPos(SettleBridge.cx(c), lv.getSharedSpawnPos().getY(), SettleBridge.cz(c));
-                else {
-                    BlockPos where = scatter(lv, spawn, 120, 400, rng);
-                    var tier = DEFS.tiers.get(st.tier().isEmpty() ? "village" : st.tier());
-                    String name = GENESIS.randomName(d, rng);
-                    var col = SettleBridge.found(lv, where, name, tier, null, null, d, "genesis:" + sp.getUUID() + ":origin-settlement");
-                    at = new BlockPos(SettleBridge.cx(col), where.getY(), SettleBridge.cz(col));
-                    sp.sendSystemMessage(Component.literal("§7Вы родом из поселения «" + name + "»."));
+                if (!settle) {
+                    teleport(sp, lv, scatter(lv, spawn, 150, 500, rng));
+                    break;
                 }
+                // An origin settlement must already exist in the world and be registered by
+                // the structure/settlement pipeline. No synthetic colony fallback is allowed.
+                var c = SettleBridge.nearest(lv, sp.getX(), sp.getZ(), 4000);
+                if (c == null) {
+                    sp.sendSystemMessage(Component.literal("Рядом нет зарегистрированного поселения. Genesis не создаёт поселение из пустой местности."));
+                    teleport(sp, lv, scatter(lv, spawn, 150, 500, rng));
+                    break;
+                }
+                BlockPos at = new BlockPos(SettleBridge.cx(c), lv.getSharedSpawnPos().getY(), SettleBridge.cz(c));
                 BlockPos s = surface(lv, at.getX() + 4, at.getZ() + 4);
                 teleport(sp, lv, s == null ? at : s);
             }
             case "camp" -> {
                 BlockPos where = scatter(lv, spawn, 300, 900, rng);
                 teleport(sp, lv, where);
-                if (lv.getBlockState(where.below()).isSolid()) lv.setBlock(where, Blocks.CAMPFIRE.defaultBlockState(), 3);
+                if (lv.getBlockState(where.below()).isFaceSturdy(lv, where.below(), Direction.UP)) lv.setBlock(where, Blocks.CAMPFIRE.defaultBlockState(), 3);
             }
             default -> teleport(sp, lv, scatter(lv, spawn, 150, 800, rng));
         }

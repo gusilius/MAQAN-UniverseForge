@@ -9,7 +9,7 @@ final class DialogueLink {
 
     static void register() {
         RelationsBridge.relations = RelationsMc.REL;
-        RelationsBridge.npcs = PeopleMod::findNpc;
+        RelationsBridge.npcs = PeopleMod::findNpcLease;
         RelationsBridge.today = RelationsMc::dayNumber;
         RelationsBridge.register();
     }

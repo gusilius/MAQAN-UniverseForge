@@ -46,6 +46,12 @@ import java.util.*;
  * государств, пока игрок рядом). Логика цен и касс - в Shops/Trade; здесь только сущности, команды /wftrade shop и сохранение.
  */
 public final class WorldLayer {
+    /** Checks an existing FULL chunk without requesting generation or loading absent chunks. */
+    private static boolean isChunkLoaded(net.minecraft.world.level.LevelReader level, net.minecraft.core.BlockPos pos) {
+        return level.getChunk(pos.getX() >> 4, pos.getZ() >> 4,
+                net.minecraft.world.level.chunk.ChunkStatus.FULL, false) != null;
+    }
+
     public static final Shops SHOPS = new Shops(TradeMod.TRADE);
     static final String SHOP_TAG = "wf_shop", CARAVAN_TAG = "wf_caravan", BANDIT_TAG = "wf_bandit";
     private static final double SHOW_RADIUS = 110, HIDE_RADIUS = 150;
@@ -53,6 +59,40 @@ public final class WorldLayer {
     /** Разбойники засад, которые сейчас стоят в мире: id засады -> сущности. Убитые считаются в самой засаде (Trade.Ambush.slain). */
     private static final Map<Integer, List<UUID>> BANDITS = new HashMap<>();
     private static long ticks;
+
+    public WorldLayer() {
+        dev.worldforge.mod.MapMarkerProviders.register("wf_trade", WorldLayer::collectStrategicCaravans);
+    }
+
+    /** Active caravans use the same capital route and day-progress function as their physical world representation. */
+    private static List<dev.worldforge.mod.Markers.Marker> collectStrategicCaravans(MinecraftServer server, MapData map) {
+        if (server == null || map == null || map.titles == null) return List.of();
+        List<dev.worldforge.mod.Markers.Marker> result = new ArrayList<>();
+        double dayFraction = WorldForgeApi.clock().elapsedDays() % 1.0;
+        for (Trade.Caravan caravan : TradeMod.TRADE.caravans.values()) {
+            if (caravan == null || !"в пути".equals(caravan.status)) continue;
+            Cap from = capTitle(caravan.from), to = capTitle(caravan.to);
+            if (from == null || to == null || from.map() != map || to.map() != map) continue;
+            double[][] way = route(caravan.from, caravan.to);
+            if (way.length < 2) continue;
+            CaravanPath.Pos position = CaravanPath.along(way,
+                    CaravanPath.progress(caravan.total, caravan.left, dayFraction));
+            TitleData.Realm owner = map.titles.realms.get(caravan.from);
+            dev.worldforge.mod.Markers.Marker marker = new dev.worldforge.mod.Markers.Marker();
+            marker.id = "wf_trade:caravan:" + caravan.id;
+            marker.name = "Караван · " + from.title().name + " → " + to.title().name;
+            marker.type = "caravan";
+            marker.x = (int) Math.round(position.x());
+            marker.z = (int) Math.round(position.z());
+            marker.rgb = owner == null ? 0xC39A54 : owner.rgb;
+            marker.desc = "realm=" + caravan.from + ";destination=" + caravan.to
+                    + ";moving=true;heading=" + Math.round(position.yaw())
+                    + ";guards=" + caravan.guards + ";cargo=" + caravan.cargo
+                    + ";status=" + caravan.status;
+            result.add(marker);
+        }
+        return List.copyOf(result);
+    }
 
     // ------------------------------------------------------------------ сохранение
 
@@ -99,7 +139,7 @@ public final class WorldLayer {
             ServerLevel lv = levelOf(server, s.dim);
             if (lv == null) continue;
             BlockPos pos = BlockPos.containing(s.x, s.y, s.z);
-            if (!lv.hasChunkAt(pos)) continue;
+            if (!isChunkLoaded(lv, pos)) continue;
             if (findShopkeeper(lv, s) != null) continue;
             Villager v = EntityType.VILLAGER.create(lv);
             if (v == null) continue;
@@ -249,7 +289,7 @@ public final class WorldLayer {
             }
             if (lv == null || best > (VISIBLE.containsKey(c.id) ? HIDE_RADIUS : SHOW_RADIUS)) continue;
             BlockPos probe = BlockPos.containing(head.x(), 64, head.z());
-            if (!lv.hasChunkAt(probe)) continue;
+            if (!isChunkLoaded(lv, probe)) continue;
             active.add(c.id);
             List<UUID> ids = VISIBLE.computeIfAbsent(c.id, k -> new ArrayList<>());
             if (ids.isEmpty()) spawnCaravan(lv, c, head, ids);
@@ -319,7 +359,7 @@ public final class WorldLayer {
             }
             boolean here = BANDITS.containsKey(a.id);
             if (lv == null || best > (here ? HIDE_RADIUS : SHOW_RADIUS)) { if (here) clearBandits(server, a.id); continue; }
-            if (here || !lv.hasChunkAt(BlockPos.containing(site[0], 64, site[1]))) continue;
+            if (here || !isChunkLoaded(lv, BlockPos.containing(site[0], 64, site[1]))) continue;
             List<UUID> ids = new ArrayList<>();
             int left = a.strength - a.slain;
             for (int i = 0; i < left; i++) {

@@ -41,12 +41,21 @@ sourceSets.main.resources { srcDir 'src/generated/resources' }
 
 repositories {
     flatDir { dir 'libs' }
+    exclusiveContent {
+        forRepository { maven { name = 'Modrinth'; url = 'https://api.modrinth.com/maven' } }
+        forRepositories(fg.repository)
+        filter { includeGroup 'maven.modrinth' }
+    }
 }
 
 dependencies {
     minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
+    // Optional at runtime; compile against the supported Forge 1.20.1 API only.
+    compileOnly fg.deobf('maven.modrinth:vu3NZ5Ma:3YRxef6J')
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
     // Ядро WorldForge: только чистые классы (api, TitleData, TitleEditor, Json), поэтому деобфускация не нужна.
     compileOnly fileTree(dir: 'libs', include: ['worldforge-*.jar'])
+    testRuntimeOnly fileTree(dir: 'libs', include: ['worldforge-*.jar']) // shared Json dependency for domain tests
     // Мягкая зависимость: мост к диалогам компилируется против jar wf_dialogue (tools/build-all.sh строит wf-dialogue раньше по алфавиту).
     compileOnly fileTree(dir: 'libs', include: ['wf_dialogue-*.jar'])
     compileOnly fileTree(dir: '../wf-dialogue/build/libs', include: ['wf_dialogue-*.jar'])
@@ -83,4 +92,9 @@ tasks.named('jar', Jar).configure {
 
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
+}
+
+
+tasks.withType(Test).configureEach {
+    useJUnitPlatform()
 }

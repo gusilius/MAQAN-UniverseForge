@@ -26,7 +26,7 @@ import java.util.Set;
  * Всё собрано из цветных кубиков на голове и теле, поэтому работает с любым скином и без ресурс-пака.
  */
 public class FeatureLayer extends RenderLayer<AbstractClientPlayer, PlayerModel<AbstractClientPlayer>> {
-    private static final ResourceLocation WHITE = new ResourceLocation("minecraft", "textures/misc/white.png");
+    private static final ResourceLocation WHITE = ResourceLocation.withDefaultNamespace("textures/misc/white.png");
     private static ModelPart root;
 
     public FeatureLayer(RenderLayerParent<AbstractClientPlayer, PlayerModel<AbstractClientPlayer>> parent) { super(parent); }

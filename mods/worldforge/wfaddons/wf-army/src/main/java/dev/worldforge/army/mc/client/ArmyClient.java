@@ -15,7 +15,10 @@ import java.util.Map;
 public final class ArmyClient {
     private ArmyClient() {}
 
-    public static void register() { ClientViews.register("wf_army:main", ArmyClient::open); }
+    public static void register() {
+        ClientViews.register("wf_army:main", ArmyClient::open);
+        ClientViews.register("wf_army:admin", AdminArmyScreen::open);
+    }
 
     @SuppressWarnings("unchecked")
     private static void open(String payload) {
