@@ -89,6 +89,7 @@ final class BetterCombatMobAdapter {
         try {
             damage.removeModifier(DAMAGE_MODIFIER);
             if (Math.abs(multiplier - 1.0D) > 0.0001D) damage.addTransientModifier(modifier);
+            attacker.swing(net.minecraft.world.InteractionHand.MAIN_HAND);
             hit = attacker.doHurtTarget(target);
         } finally {
             damage.removeModifier(DAMAGE_MODIFIER);
@@ -140,8 +141,9 @@ final class BetterCombatMobAdapter {
         for (Object condition : conditions) {
             String name = String.valueOf(condition);
             boolean pass = switch (name) {
-                case "NOT_DUAL_WIELDING", "NO_OFFHAND_ITEM" -> offhand.isEmpty()
+                case "NOT_DUAL_WIELDING" -> offhand.isEmpty()
                         || offhand.getItem() instanceof net.minecraft.world.item.ShieldItem;
+                case "NO_OFFHAND_ITEM" -> offhand.isEmpty();
                 case "DUAL_WIELDING_ANY" -> !offhand.isEmpty()
                         && !(offhand.getItem() instanceof net.minecraft.world.item.ShieldItem);
                 case "DUAL_WIELDING_SAME" -> !offhand.isEmpty()
