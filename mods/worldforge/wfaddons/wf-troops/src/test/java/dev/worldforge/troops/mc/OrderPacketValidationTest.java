@@ -123,6 +123,34 @@ class OrderPacketValidationTest {
     }
 
     @Test
+    void directCombatActionsValidateTargetsAndInteractionCoordinates() {
+        String unit = UUID.randomUUID().toString();
+        String enemy = UUID.randomUUID().toString();
+        assertTrue(new OrderPacket(OrderPacket.DIRECT_CONTROL, List.of(unit),
+                OrderPacket.DIRECT_HEAVY, 0, 0, 0, enemy, false, 0).valid());
+        assertTrue(new OrderPacket(OrderPacket.DIRECT_CONTROL, List.of(unit),
+                OrderPacket.DIRECT_RANGED, 0, 0, 0, enemy, false, 0).valid());
+        assertTrue(new OrderPacket(OrderPacket.DIRECT_CONTROL, List.of(unit),
+                OrderPacket.DIRECT_PARRY, 0, 0, 0, "", false, 0).valid());
+        assertTrue(new OrderPacket(OrderPacket.DIRECT_CONTROL, List.of(unit),
+                OrderPacket.DIRECT_INTERACT, 0, 0, 0, "12,64,-8", false, 0).valid());
+        assertFalse(new OrderPacket(OrderPacket.DIRECT_CONTROL, List.of(unit),
+                OrderPacket.DIRECT_INTERACT, 0, 0, 0, "12,64", false, 0).valid());
+        assertFalse(new OrderPacket(OrderPacket.DIRECT_CONTROL, List.of(unit),
+                OrderPacket.DIRECT_HEAVY, 0, 0, 0, "not-a-uuid", false, 0).valid());
+    }
+
+    @Test
+    void directMovementAcceptsShieldBlockFlag() {
+        String unit = UUID.randomUUID().toString();
+        assertTrue(new OrderPacket(OrderPacket.DIRECT_CONTROL, List.of(unit),
+                OrderPacket.DIRECT_MOVE, 0.0D, 90.0D, 0.0D, "", false,
+                OrderPacket.DIRECT_BLOCK).valid());
+        assertFalse(new OrderPacket(OrderPacket.DIRECT_CONTROL, List.of(unit),
+                OrderPacket.DIRECT_MOVE, 0.0D, 90.0D, 0.0D, "", false, 32).valid());
+    }
+
+    @Test
     void guardIsAStableSquadCommandKind() {
         assertEquals("GUARD", Squads.Kind.GUARD.name());
         assertNotEquals(Squads.Kind.HOLD, Squads.Kind.GUARD);
