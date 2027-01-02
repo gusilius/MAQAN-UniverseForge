@@ -295,6 +295,9 @@ public class TroopsMod {
             NET.registerMessage(5, MobEditorOpenPacket.class,
                     MobEditorOpenPacket::encode, MobEditorOpenPacket::decode,
                     MobEditorOpenPacket::handle);
+            NET.registerMessage(6, DirectCombatStatePacket.class,
+                    DirectCombatStatePacket::encode, DirectCombatStatePacket::decode,
+                    DirectCombatStatePacket::handle);
         });
         MinecraftForge.EVENT_BUS.register(this);
         WorldForgeModSnapshotBridge.register();
