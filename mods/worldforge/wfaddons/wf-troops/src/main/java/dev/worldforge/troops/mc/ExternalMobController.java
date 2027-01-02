@@ -283,13 +283,24 @@ public final class ExternalMobController {
             }
             int flags = input.flags();
             long nowTick = player.serverLevel().getGameTime();
-            float stamina = mob.getPersistentData().contains("wf_troops_direct_stamina")
-                    ? mob.getPersistentData().getFloat("wf_troops_direct_stamina") : 100.0F;
+            double staminaMax = dataValue(mob, "wf_people_stamina_max", 100.0D);
+            double staminaRegen = dataValue(mob, "wf_people_stamina_regen", 1.0D);
+            double stamina = dataValue(mob, "wf_people_stamina",
+                    mob.getPersistentData().contains("wf_troops_direct_stamina")
+                            ? mob.getPersistentData().getFloat("wf_troops_direct_stamina") : staminaMax);
             if ((flags & OrderPacket.DIRECT_SPRINT) != 0 && Math.hypot(input.x(), input.z()) > 0.05D)
-                stamina = Math.max(0.0F, stamina - 0.45F);
+                stamina = Math.max(0.0D, stamina - 0.35D);
             else if ((flags & OrderPacket.DIRECT_BLOCK) == 0)
-                stamina = Math.min(100.0F, stamina + 0.3F);
-            mob.getPersistentData().putFloat("wf_troops_direct_stamina", stamina);
+                stamina = Math.min(staminaMax, stamina + staminaRegen / 20.0D);
+            mob.getPersistentData().putDouble("wf_people_stamina", stamina);
+            mob.getPersistentData().putDouble("wf_people_stamina_max", staminaMax);
+            mob.getPersistentData().putFloat("wf_troops_direct_stamina", (float) stamina);
+            double manaMax = dataValue(mob, "wf_people_mana_max", 0.0D);
+            if (manaMax > 0.0D) {
+                double mana = dataValue(mob, "wf_people_mana", manaMax);
+                double manaRegen = dataValue(mob, "wf_people_mana_regen", 1.0D);
+                mob.getPersistentData().putDouble("wf_people_mana", Math.min(manaMax, mana + manaRegen / 20.0D));
+            }
             boolean wantsBlock = (flags & OrderPacket.DIRECT_BLOCK) != 0
                     && mob.getOffhandItem().canPerformAction(net.minecraftforge.common.ToolActions.SHIELD_BLOCK);
             boolean wasBlocking = mob.getPersistentData().getBoolean("wf_troops_direct_blocking");
@@ -321,14 +332,16 @@ public final class ExternalMobController {
             if ((flags & OrderPacket.DIRECT_CROUCH) != 0) speedFactor *= 0.45D;
             if ((flags & OrderPacket.DIRECT_DODGE) != 0) {
                 long ready = mob.getPersistentData().getLong("wf_troops_direct_dodge_ready");
-                float stamina = mob.getPersistentData().contains("wf_troops_direct_stamina")
-                    ? mob.getPersistentData().getFloat("wf_troops_direct_stamina") : 100.0F;
-                if (nowTick >= ready && stamina >= 25.0F) {
+                double stamina = dataValue(mob, "wf_people_stamina",
+                        mob.getPersistentData().contains("wf_troops_direct_stamina")
+                                ? mob.getPersistentData().getFloat("wf_troops_direct_stamina") : 100.0D);
+                if (nowTick >= ready && stamina >= 25.0D) {
                     double dodgeX = dx * 1.15D, dodgeZ = dz * 1.15D;
                     mob.setDeltaMovement(dodgeX, Math.max(0.08D, mob.getDeltaMovement().y), dodgeZ);
                     mob.hurtMarked = true;
                     mob.getPersistentData().putLong("wf_troops_direct_dodge_ready", nowTick + 24L);
-                    mob.getPersistentData().putFloat("wf_troops_direct_stamina", stamina - 25.0F);
+                    mob.getPersistentData().putFloat("wf_troops_direct_stamina", (float) (stamina - 25.0D));
+                    mob.getPersistentData().putDouble("wf_people_stamina", stamina - 25.0D);
                 }
                 speedFactor = 1.0D;
             }
@@ -349,6 +362,12 @@ public final class ExternalMobController {
                 }
             }
         }
+    }
+
+    private static double dataValue(Mob mob, String key, double fallback) {
+        if (mob == null || !mob.getPersistentData().contains(key)) return fallback;
+        double value = mob.getPersistentData().getDouble(key);
+        return Double.isFinite(value) && value >= 0.0D ? value : fallback;
     }
 
     /** Publish the existing mob/Character resource projection to the direct-control HUD. */
