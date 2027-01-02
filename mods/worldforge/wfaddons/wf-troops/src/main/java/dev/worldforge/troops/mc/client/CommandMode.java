@@ -75,6 +75,8 @@ public final class CommandMode {
     private CommandMode() {}
 
     static final KeyMapping TOGGLE = new KeyMapping("key.wf_troops.command", GLFW.GLFW_KEY_R, "key.categories.wf_troops");
+    /** Switch between the RTS command workspace and direct control of the player's own body. */
+    static final KeyMapping CONTROL_SUBJECT = new KeyMapping("key.wf_troops.control_subject", GLFW.GLFW_KEY_V, "key.categories.wf_troops");
     /** One Tab cycle switches the control profile while preserving the persistent army and orders. */
     static final KeyMapping MODE_CYCLE = new KeyMapping("key.wf_troops.mode_cycle", GLFW.GLFW_KEY_TAB, "key.categories.wf_troops");
     /** Explicit opt-out for including the physical player body in group orders. */
@@ -592,6 +594,7 @@ public final class CommandMode {
     @SubscribeEvent
     public static void keys(RegisterKeyMappingsEvent e) {
         e.register(TOGGLE);
+        e.register(CONTROL_SUBJECT);
         e.register(MODE_CYCLE);
         e.register(PLAYER_BODY_TOGGLE);
         e.register(RADIAL_COMMAND);
@@ -1941,6 +1944,23 @@ public final class CommandMode {
                 if (firstPersonCommand && (mc.screen == null || isPlatformWorkspace(mc.screen))
                         || active && isHostedCommandViewActive(mc))
                     cycleControlProfile(mc);
+            }
+            while (CONTROL_SUBJECT.consumeClick()) {
+                if (mc.screen != null && !isPlatformWorkspace(mc.screen)) continue;
+                if (active) {
+                    String playerId = mc.player.getUUID().toString();
+                    if (selected().contains(playerId)) {
+                        enterBodyCommand(mc);
+                    } else {
+                        mc.player.displayClientMessage(Component.literal(
+                                "Для прямого управления собой сначала добавьте своё тело в выделение клавишей P или выберите его в RTS"), true);
+                    }
+                } else if (firstPersonCommand) {
+                    enter(mc);
+                } else if (mc.screen == null) {
+                    mc.player.displayClientMessage(Component.literal(
+                            "Сначала откройте RTS клавишей R, затем выберите себя или добавьте своё тело в выделение"), true);
+                }
             }
             while (TOGGLE.consumeClick()) if (mc.screen == null && !active) {
                 enter(mc);
